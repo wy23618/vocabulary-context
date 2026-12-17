@@ -1090,17 +1090,3 @@ body:has(.app-shell[data-display-mode=fullscreen]) .modal-backdrop:has(.settings
     padding-bottom:max(var(--composer-height),var(--frame-gap) + var(--host-safe-bottom,0px));
   }
 }
-
-.focus-reading{display:none}
-@media(min-width:940px) and (min-height:481px) and (orientation:landscape){
-  .app-shell[data-display-mode=fullscreen]:has(.navigation) .app-header{flex-basis:48px}
-  .app-shell[data-display-mode=fullscreen]:has(.app-header) .navigation{height:48px}
-  .app-shell[data-display-mode=fullscreen]:has(.navigation) .status-slot{flex-basis:6px}
-  .app-shell[data-display-mode=fullscreen] .focus-reading{display:inline-flex}
-  .app-shell[data-display-mode=fullscreen][data-focus-reading=true] :is(.app-header,.navigation){display:none}
-  .app-shell[data-display-mode=fullscreen][data-focus-reading=true] .reader-toolbar{padding-right:64px}
-  .focus-reading[aria-pressed=true]{background:var(--soft);color:var(--primary-strong)}
-  body:has(.app-shell[data-display-mode=fullscreen]) .modal-backdrop:has(.settings-modal){
-    padding-bottom:max(var(--composer-height),var(--frame-gap) + var(--host-safe-bottom,0px));
-  }
-}
