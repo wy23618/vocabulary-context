@@ -126,9 +126,11 @@ try {
           }
           // If the host imposes a much shorter limit, the entire workspace still scrolls.
           await page.evaluate(()=>window.setHostContext({containerDimensions:{height:410,width:1180}}));
-          await expect.poll(()=>shell.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeGreaterThan(100);
+          await expect.poll(()=>shell.evaluate(el=>el.offsetHeight)).toBe(410);
+          const overflow=await shell.evaluate(el=>el.scrollHeight-el.clientHeight);
+          assert.ok(overflow>0 && overflow<80,'Reduced host height already clears the composer');
           await swipe(8,340,100);
-          await expect.poll(()=>shell.evaluate(el=>el.scrollTop)).toBeGreaterThan(100);
+          await expect.poll(()=>shell.evaluate(el=>el.scrollTop)).toBeGreaterThanOrEqual(overflow-1);
           assert.equal(await list.evaluate(el=>el.scrollTop),0,'Page scrolling leaves the word list position alone');
           const settings=await ui.getByRole('button',{name:'交流设置',exact:true}).boundingBox();
           const overlay=await page.getByPlaceholder('回复 ChatGPT').boundingBox();

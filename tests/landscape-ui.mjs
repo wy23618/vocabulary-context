@@ -49,6 +49,16 @@ try {
     await expect(ui.locator('.page-buttons')).toContainText('2 / 7');
     await ui.getByRole('button',{name:'上一页'}).tap();
   }
+  const bottomSpace=()=>ui.locator('.app-shell').evaluate(el=>parseFloat(getComputedStyle(el).borderBottomWidth));
+  for (const [height,expected] of [[800,80],[750,30],[700,0],[800,80]]) {
+    await page.evaluate(height=>window.setHostContext({containerDimensions:{width:1280,height}}),height);
+    await expect.poll(bottomSpace).toBe(expected);
+    const action=await ui.locator('.conversation-start').boundingBox();
+    assert.ok(action.y+action.height<=822-80);
+  }
+  await page.evaluate(()=>window.setHostContext({containerDimensions:{},safeAreaInsets:{bottom:110,left:0,right:0,top:0}}));
+  await expect.poll(bottomSpace).toBe(110);
+  await page.evaluate(()=>window.setHostContext({safeAreaInsets:{bottom:0,left:0,right:0,top:0}}));
   await ui.getByRole('button',{name:'本次不练 amend',exact:true}).tap();
   await expect(ui.locator('.session-word')).toHaveCount(8);
   await ui.getByRole('button',{name:'交流设置',exact:true}).tap();

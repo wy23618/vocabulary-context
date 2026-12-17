@@ -84,6 +84,7 @@ function VocabularyApp() {
   const [readerOrigin,setReaderOrigin] = useState('practice');
   const libraryScroll = useRef(0);
   const libraryPageKey = useRef('');
+  const [focusReading,setFocusReading] = useState(false);
   const [readingPosition,setReadingPosition] = useState(0);
   const [compactFiltersOpen, setCompactFiltersOpen] = useState(false);
   const [displayMode, setDisplayMode] = useState('inline'), [expanding, setExpanding] = useState(false);
@@ -108,6 +109,9 @@ function VocabularyApp() {
   const [page, setPage] = useState('library'), [words, setWords] = useState([]), [subset, setSubset] = useState(null), [articles, setArticles] = useState([]);
   const shellRef = useRef(null);
   const [selection, setSelection] = useState(null), [config, setConfig] = useState(defaults), [article, setArticle] = useState(null), [occurrence, setOccurrence] = useState(null);
+  useEffect(() => {
+    if (page !== 'read' || displayMode !== 'fullscreen') setFocusReading(false);
+  }, [page,displayMode]);
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(''), [undo, setUndo] = useState([]);
   useEffect(() => { if (!notice) return; const timer = setTimeout(() => setNotice(''), 5500); return () => clearTimeout(timer); }, [notice]);
   const [importOpen, setImportOpen] = useState(false), [importText, setImportText] = useState(''), [preview, setPreview] = useState(null), [imageWaiting, setImageWaiting] = useState(false);
@@ -759,7 +763,7 @@ function VocabularyApp() {
   </button>;
   function showReview() { document.querySelector('.conversation-review')?.scrollIntoView({block:'start'}); }
   const statusNotice = (error || notice) && <div className={`status-bar ${error ? 'error' : ''}`} role={error ? 'alert' : 'status'}><span>{error || notice}</span><div>{error && <button className="quiet" disabled={!ready || Boolean(busy)} onClick={reconnect}>重新连接</button>}{undo.length > 0 && <button className="quiet" disabled={disabled} onClick={undoChange}>撤销上次操作</button>}<button className="icon-button" aria-label="收起提示" disabled={!hydrated} onClick={() => { setError(''); setNotice(''); }}>×</button></div></div>;
-  return <main ref={shellRef} className="app-shell" data-display-mode={displayMode}>
+  return <main ref={shellRef} className="app-shell" data-display-mode={displayMode} data-focus-reading={focusReading && page === 'read'}>
     <section className="compact-host-launcher" aria-label="词库预览">
       <div><p className="eyebrow">VOCABULARY CONTEXT</p><h1>我的词库</h1><p className="muted small">{dataConnected ? `${words.length} 个单词${manualIds.length ? ` · 已选 ${manualIds.length} 个` : ''}` : '正在连接词库…'}</p></div>
       <button className="primary" disabled={expanding} aria-label="展开学习界面" onClick={expandWorkspace}>{expanding ? '正在展开…' : '展开词库'} <span aria-hidden="true">↗</span></button>
@@ -825,7 +829,8 @@ function VocabularyApp() {
       </div>
     </section>}
     {page === 'read' && article && <section className="reader-workspace"><div className="reader-toolbar"><button className="quiet" onClick={() => { setNotice(''); setPage(readerOrigin); }}>← {{history:'历史文章',library:'词库',practice:'阅读设置'}[readerOrigin]}</button>
-      <span>{article.word_count} 词 · {readingPosition}%</span><button className="quiet reading-display" disabled={disabled} onClick={() => { setSettingsDraft(appearance); setError(''); setSettingsOpen(true); }}>Aa 排版</button><button className="quiet" onClick={() => { openConversation(article.topic); }}>聊聊这个主题 →</button></div><progress className="reading-progress" aria-label="阅读位置" value={readingPosition} max="100"/><div className={`reader-layout ${occurrence ? 'has-active-definition' : ''}`}><article ref={readingRef} className="article-pane" onScroll={trackReading}><p className="eyebrow">{article.topic}</p><h1>{article.title}</h1><div className="article-meta">{article.word_map?.some(item => !item.phonetic?.trim()) && <button className="quiet" disabled={disabled} onClick={enrichArticlePhonetics}>补全本文缺失音标</button>}{activeAppearance.highlight ? '细线标出本次目标词。' : ''}点击有映射的词，即可查看语境释义。</div><div className="prose">{prose}</div>{article.quality_checks && <details className="reading-notes"><summary>文章写作说明</summary><p>{article.quality_checks.argument_notes}</p><p>{article.quality_checks.naturalness_notes}</p><small>由宿主模型作表达检查，不是考研质量评分。</small></details>}</article><aside className={`definition-panel ${occurrence ? 'has-definition' : ''}`} aria-label="语境释义">{occurrence ? <><div className="definition-heading">
+      <span>{article.word_count} 词 · {readingPosition}%</span>
+      <button className="quiet focus-reading" aria-pressed={focusReading} onClick={() => setFocusReading(value => !value)}>{focusReading ? '退出专注' : '专注阅读'}</button><button className="quiet reading-display" disabled={disabled} onClick={() => { setSettingsDraft(appearance); setError(''); setSettingsOpen(true); }}>Aa 排版</button><button className="quiet" onClick={() => { openConversation(article.topic); }}>聊聊这个主题 →</button></div><progress className="reading-progress" aria-label="阅读位置" value={readingPosition} max="100"/><div className={`reader-layout ${occurrence ? 'has-active-definition' : ''}`}><article ref={readingRef} className="article-pane" onScroll={trackReading}><p className="eyebrow">{article.topic}</p><h1>{article.title}</h1><div className="article-meta">{article.word_map?.some(item => !item.phonetic?.trim()) && <button className="quiet" disabled={disabled} onClick={enrichArticlePhonetics}>补全本文缺失音标</button>}{activeAppearance.highlight ? '细线标出本次目标词。' : ''}点击有映射的词，即可查看语境释义。</div><div className="prose">{prose}</div>{article.quality_checks && <details className="reading-notes"><summary>文章写作说明</summary><p>{article.quality_checks.argument_notes}</p><p>{article.quality_checks.naturalness_notes}</p><small>由宿主模型作表达检查，不是考研质量评分。</small></details>}</article><aside className={`definition-panel ${occurrence ? 'has-definition' : ''}`} aria-label="语境释义">{occurrence ? <><div className="definition-heading">
       {sameWord.length > 1 ? <div className="word-positions">
         <button className="quiet" aria-label="上一处用法" disabled={wordIndex <= 0} onClick={() => jumpToOccurrence(sameWord[wordIndex-1])}>‹</button>
         <span aria-live="polite">同词 {wordIndex + 1} / {sameWord.length}</span>

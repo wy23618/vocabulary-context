@@ -56,6 +56,15 @@ try {
   await button('下一处用法').tap();
   await expect(ui.locator('.word-positions')).toContainText('同词 2');
   await expect(ui.locator('.active-word')).toBeInViewport();
+  const paneHeight=()=>ui.locator('.article-pane').evaluate(el=>el.clientHeight);
+  const normalHeight=await paneHeight();
+  await button('专注阅读').tap();
+  await expect(ui.locator('.navigation')).toBeHidden();
+  assert.ok(await paneHeight()>=normalHeight+44);
+  await expect(ui.locator('.active-word')).toBeInViewport();
+  await snap('focus');
+  await button('退出专注').tap();
+  await expect(ui.locator('.navigation')).toBeVisible();
   await snap('reader');
   await button('上一处用法').tap();
   await button('关闭释义并返回所选词').tap();

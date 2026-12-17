@@ -730,7 +730,14 @@ button.primary{box-shadow:none}button.primary:hover:enabled{box-shadow:none}
   .app-shell:has(:is(.direct-library,.task-layout,.reader-toolbar,.history-workspace)) .status-slot{flex-basis:14px}
   .app-shell:has(:is(.direct-library,.task-layout,.reader-toolbar,.history-workspace)) .app-footer{display:none}
   .app-shell[data-display-mode=fullscreen]>.direct-library{min-height:388px}
-  .app-shell[data-display-mode=fullscreen]:has(:is(.direct-library,.task-layout,.reader-toolbar,.history-workspace)){--fullscreen-bottom:max(clamp(80px,12dvh,96px),var(--host-safe-bottom,0px),env(safe-area-inset-bottom))}
+  /* A smaller host frame limit can already account for part of the overlay. */
+  :root{
+    --frame-gap:max(0px,100dvh - var(--app-height,100dvh));
+    --composer-height:max(80px,env(safe-area-inset-bottom));
+  }
+  .app-shell[data-display-mode=fullscreen]{
+    --fullscreen-bottom:max(0px,var(--composer-height) - var(--frame-gap),var(--host-safe-bottom,0px));
+  }
   .direct-library.library-workspace{grid-template-columns:minmax(0,1fr) clamp(280px,26vw,354px);gap:16px;padding-bottom:12px}
   .direct-library .library-main,.direct-library .session-dock{border-radius:16px;padding:14px 18px 12px}
   .direct-library .library-main>.section-heading{margin:0 0 10px;min-height:44px}
@@ -1068,4 +1075,32 @@ body:has(.app-shell[data-display-mode=fullscreen]) .modal-backdrop:has(.settings
   .reader-workspace .reader-toolbar>span{display:none}
   .quick-practice .settings-footer button{font-size:13px;padding:8px;min-width:0}
   .quick-practice .conversation-basics{grid-template-columns:minmax(0,1fr)}
+}
+
+.focus-reading{display:none}
+@media(min-width:940px) and (min-height:481px) and (orientation:landscape){
+  .app-shell[data-display-mode=fullscreen]:has(.navigation) .app-header{flex-basis:48px}
+  .app-shell[data-display-mode=fullscreen]:has(.app-header) .navigation{height:48px}
+  .app-shell[data-display-mode=fullscreen]:has(.navigation) .status-slot{flex-basis:6px}
+  .app-shell[data-display-mode=fullscreen] .focus-reading{display:inline-flex}
+  .app-shell[data-display-mode=fullscreen][data-focus-reading=true] :is(.app-header,.navigation){display:none}
+  .app-shell[data-display-mode=fullscreen][data-focus-reading=true] .reader-toolbar{padding-right:64px}
+  .focus-reading[aria-pressed=true]{background:var(--soft);color:var(--primary-strong)}
+  body:has(.app-shell[data-display-mode=fullscreen]) .modal-backdrop:has(.settings-modal){
+    padding-bottom:max(var(--composer-height),var(--frame-gap) + var(--host-safe-bottom,0px));
+  }
+}
+
+.focus-reading{display:none}
+@media(min-width:940px) and (min-height:481px) and (orientation:landscape){
+  .app-shell[data-display-mode=fullscreen]:has(.navigation) .app-header{flex-basis:48px}
+  .app-shell[data-display-mode=fullscreen]:has(.app-header) .navigation{height:48px}
+  .app-shell[data-display-mode=fullscreen]:has(.navigation) .status-slot{flex-basis:6px}
+  .app-shell[data-display-mode=fullscreen] .focus-reading{display:inline-flex}
+  .app-shell[data-display-mode=fullscreen][data-focus-reading=true] :is(.app-header,.navigation){display:none}
+  .app-shell[data-display-mode=fullscreen][data-focus-reading=true] .reader-toolbar{padding-right:64px}
+  .focus-reading[aria-pressed=true]{background:var(--soft);color:var(--primary-strong)}
+  body:has(.app-shell[data-display-mode=fullscreen]) .modal-backdrop:has(.settings-modal){
+    padding-bottom:max(var(--composer-height),var(--frame-gap) + var(--host-safe-bottom,0px));
+  }
 }
