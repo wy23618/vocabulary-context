@@ -101,6 +101,24 @@ try {
       const info=await ui.locator('.task-form').evaluate(el=>[el.clientWidth,el.clientHeight,el.scrollHeight,el.scrollWidth]);
       console.log(width,height,slug,bounds.y+bounds.height,info);
       assert.ok(bounds.y+bounds.height<=height-80);
+      if(slug==='conversation'){
+        await expect(ui.locator('.chat-word-list input:checked')).toHaveCount(8);
+        await button('只看已选').tap();
+        await expect(ui.locator('.chat-word-list label')).toHaveCount(8);
+        await button('只看已选').tap();
+        await ui.locator('.pace-choices button').last().tap();
+        await expect(ui.locator('.pace-choices button').last()).toHaveAttribute('aria-pressed','true');
+        await ui.locator('.pace-choices button').nth(1).tap();
+        const opening=ui.locator('.conversation-preview textarea');
+        await expect(opening).toBeInViewport({ratio:1});
+        const start=await button(action).boundingBox();
+        const original=await opening.inputValue();
+        await opening.fill('How would you explain this decision? '.repeat(24));
+        await expect(opening).toBeInViewport({ratio:1});
+        assert.equal((await button(action).boundingBox()).y,start.y);
+        await opening.fill(original);
+        continue;
+      }
       await expect(ui.locator('.practice-panel .selected-chips>span')).toHaveCount(8);
       await ui.locator('.practice-picker summary').tap();
       await expect(ui.locator('.practice-picker input[type=search]')).toBeInViewport();

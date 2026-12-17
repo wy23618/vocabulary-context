@@ -95,7 +95,7 @@ try {
   await ui.getByRole('button',{name:'撤销上次操作',exact:true}).click();
   await expect(ui.locator('.word-row').filter({hasText:'resilient'})).toHaveCount(0);
   await ui.getByRole('button',{name:'英语交流',exact:true}).click();
-  await ui.locator('.conversation-picker summary').click();
+  await expect(ui.getByRole('searchbox',{name:'搜索交流用词',exact:true})).toBeVisible();
   for (const word of added.words) {
     await ui.getByRole('searchbox',{name:'搜索交流用词',exact:true}).fill(word.word);
     const checkbox=ui.getByRole('checkbox',{name:'交流用词 '+word.word,exact:true});

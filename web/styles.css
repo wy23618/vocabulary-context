@@ -1109,3 +1109,96 @@ body:has(.app-shell[data-display-mode=fullscreen]) .modal-backdrop:has(.settings
   .app-shell[data-focused=true] :is(.session-heading,.practice-panel-head){padding-right:58px}
   .app-shell[data-focused=true] .conversation-form>.task-heading:first-child{position:sticky;top:0;z-index:3;background:var(--surface)}
 }
+
+.pace-choices{display:none}
+@media(min-width:940px) and (min-height:481px) and (orientation:landscape){
+  .workspace .task-layout.single-conversation{
+    grid-template-columns:minmax(0, 1.34fr) minmax(360px, 1fr);
+    grid-template-rows:minmax(0,1fr) auto;row-gap:0;
+    --chat-pad:clamp(16px,1.9vw,28px);
+    --chat-gap:clamp(10px,calc(7dvh - 33px),26px);
+  }
+  .workspace .single-conversation>.conversation-form{
+    grid-area:1/1;border-radius:16px 16px 0 0;border-bottom:0;box-shadow:none;
+    padding:12px var(--chat-pad) 8px;scroll-padding-top:62px
+  }
+  .workspace .single-conversation>.conversation-form:not(:has(.conversation-review,.voice-ready)){
+    display:flex;flex-direction:column
+  }
+  .single-conversation .conversation-form>*{flex-shrink:0}
+  .single-conversation .conversation-form:not(:has(.conversation-review,.voice-ready)) .conversation-preview{
+    margin-block:auto;padding-block:6px
+  }
+  .single-conversation>.practice-launch{
+    grid-area:2/1;background:var(--surface);padding:12px var(--chat-pad);
+    border:1px solid var(--border);border-radius:0 0 16px 16px;
+  }
+  .single-conversation>.practice-panel{grid-area:1/2/3/3;padding:12px 18px}
+  .single-conversation .practice-panel-head{padding-bottom:10px;border-bottom:1px solid var(--border);margin-bottom:var(--chat-gap)}
+  .single-conversation .practice-panel-head h2{font-size:19px}
+  .single-conversation .picked-filter[aria-pressed=true]{background:var(--soft);font-weight:600}
+  .single-conversation .conversation-action{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .single-conversation .conversation-action .primary{width:42%;min-width:156px}
+  .single-conversation .conversation-action .launch-hint{margin:0}
+  .single-conversation .task-form .task-heading:first-child{margin-bottom:var(--chat-gap)}
+  .single-conversation .conversation-basics{display:block}
+  .single-conversation .conversation-basics label:last-child{display:none}
+  .single-conversation .task-form .conversation-basics .stack-label{margin-bottom:9px}
+  .single-conversation .topic-options{margin:0 0 var(--chat-gap)}
+  .single-conversation .pace-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;font-size:14px}
+  .pace-choices>span{grid-column:1/-1;color:var(--muted)}
+  .pace-choices button{display:grid;gap:3px;position:relative;text-align:left;justify-content:start;padding:10px 12px;border-radius:10px;background:var(--surface);font-size:16px}
+  .pace-choices small{font-size:13px;font-weight:400;color:var(--muted)}
+  .pace-choices button[aria-pressed=true]{border-color:var(--primary);background:var(--soft);color:var(--primary-strong)}
+  .pace-choices button[aria-pressed=true]::after{content:'✓';position:absolute;top:8px;right:10px}
+  .single-conversation .task-form .conversation-preview{margin:var(--chat-gap) 0 0;padding:0}
+  .single-conversation .task-form .conversation-preview textarea.opening{
+    font:20px/1.5 Georgia,serif;height:clamp(87px,14dvh,118px);min-height:80px;
+    padding:12px 16px;resize:none;overflow:auto
+  }
+  .practice-panel .chat-word-list{display:flex;flex-direction:column;min-height:0;flex:1}
+  .chat-word-list input[type=search]{margin:0;flex-shrink:0}
+  .practice-panel .chat-word-list .conversation-picker-list{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;align-content:start;
+    overflow:auto;scrollbar-width:thin;max-height:none;min-height:0;flex:1;margin:12px 0 0;padding:0 2px 6px
+  }
+  .chat-word-list .conversation-picker-list>.check-label{
+    border:1px solid transparent;border-bottom-color:var(--border);border-radius:8px;
+    min-width:0;min-height:clamp(44px,6.6dvh,54px);padding:6px 9px;cursor:pointer;font-size:15px
+  }
+  .chat-word-list .check-label:has(:checked){background:var(--soft);border-color:transparent;color:var(--primary-strong)}
+  .chat-word-list .check-label span{min-width:0;overflow-wrap:anywhere;white-space:normal}
+  .chat-word-list .check-label input{flex-shrink:0}
+  .chat-word-list .conversation-picker-list>:is(button,p){grid-column:1/-1}
+  .app-shell:has(.single-conversation) .status-slot>.status-bar{right:18px;max-width:38vw;bottom:18px}
+  @media(max-height:705px){
+    .workspace .single-conversation>.conversation-form,.single-conversation>.practice-panel{padding-block:6px}
+    .workspace .single-conversation>.conversation-form:not(:has(.conversation-review,.voice-ready)){
+    display:flex;flex-direction:column
+  }
+  .single-conversation .conversation-form>*{flex-shrink:0}
+  .single-conversation .conversation-form:not(:has(.conversation-review,.voice-ready)) .conversation-preview{
+    margin-block:auto;padding-block:6px
+  }
+  .single-conversation>.practice-launch{padding-block:7px}
+    .single-conversation .task-form .task-heading:first-child,.single-conversation .practice-panel-head{padding-bottom:2px;margin-bottom:6px}
+    .single-conversation .topic-options{margin-bottom:7px}
+    .single-conversation .pace-choices{gap:4px 7px}
+    .pace-choices button{padding:7px 10px}
+    .single-conversation .task-form .conversation-preview{margin-top:4px}
+    .single-conversation .task-form .conversation-preview textarea.opening{font-size:18px;height:78px;min-height:72px;padding:8px 12px}
+  }
+}
+
+@media(min-width:940px) and (min-height:481px) and (max-height:635px) and (orientation:landscape){
+  .single-conversation .pace-choices{grid-template-columns:auto repeat(3,minmax(0,1fr));align-items:center}
+  .single-conversation .pace-choices>span{grid-column:auto}
+  .single-conversation .pace-choices button{min-height:42px;font-size:14px;place-items:center;justify-content:center}
+  .single-conversation .pace-choices small{display:none}
+  .single-conversation .pace-choices button[aria-pressed=true]::after{top:11px;right:6px}
+  .single-conversation .task-form .conversation-preview textarea.opening{height:66px;min-height:66px;line-height:1.35}
+  .single-conversation .conversation-form:not(:has(.conversation-review,.voice-ready)) .conversation-preview{padding:0}
+  .single-conversation .task-form .conversation-basics .stack-label{margin-bottom:5px}
+  .single-conversation .task-form .conversation-basics input{min-height:42px;padding-block:8px}
+  .single-conversation .conversation-preview>.quiet{padding-block:3px}
+}

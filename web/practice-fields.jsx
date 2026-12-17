@@ -56,6 +56,17 @@ export function ChatFields({value,onChange,disabled}) {
             {['大学生活','旅行','人工智能','职业规划'].map(topic => <button key={topic} disabled={disabled} aria-pressed={conversationTopic === topic}
               onClick={() => openConversation(topic)}>{topic}</button>)}
           </div>
+          <div className="pace-choices" role="group" aria-label="交流节奏">
+            <span>交流节奏</span>
+            {[
+              ['relaxed','轻松','跟着话题聊'],
+              ['balanced','均衡','自然带入选词'],
+              ['intensive','强化','多练目标词']
+            ].map(([mode,title,detail])=><button key={mode} type="button" disabled={disabled}
+              aria-pressed={conversationMode===mode} onClick={()=>onChange({...value,mode})}>
+              <strong>{title}</strong><small>{detail}</small>
+            </button>)}
+          </div>
           <div className="conversation-preview"><label className="stack-label">开场问题 · 可直接修改<textarea className="opening" aria-label="自定义开场白" disabled={disabled} value={editingOpening ? customOpening : previewOpening} onBlur={() => setEditingOpening(false)} maxLength={2000} rows={3} onChange={e => { setEditingOpening(true); onChange({...value,custom_opening:e.target.value}); }} /></label><button disabled={disabled} className="quiet" onClick={() => { onChange({...value,custom_opening:'',opening_variant:value.opening_variant+1}); }}>换个推荐开场 ↻</button></div>
   </>;
 }
