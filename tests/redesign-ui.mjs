@@ -123,6 +123,7 @@ try {
   // Waiting for the host model should produce no recurring resize notifications.
   await page.setViewportSize({width:1280,height:960});
   await ui.getByRole('button',{name:'阅读',exact:true}).click();
+  await ui.getByRole('textbox',{name:'主题',exact:true}).fill('城市交通');
   await ui.getByRole('button',{name:'生成阅读'}).click();
   await ui.getByRole('button',{name:'等待 ChatGPT 完成文章…'}).waitFor();
   await page.waitForTimeout(250);

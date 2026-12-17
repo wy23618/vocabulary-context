@@ -1,3 +1,5 @@
+import { normalize, wordFilter } from '../shared/vocabulary.mjs';
+import { parseWordInput } from './word-input.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { Repository } from './repository.mjs';
 import { loadConfig } from './config.mjs';
@@ -11,7 +13,7 @@ const fail=(code,message,details)=>{throw new DomainError(code,message,details);
 const check=(ok,message)=>{if(!ok) fail('INVALID_INPUT',message);};
 const id=()=>randomUUID();
 const stable=x=>JSON.stringify(x && typeof x==='object' ? Array.isArray(x) ? x.map(v=>JSON.parse(stable(v??null))) : Object.fromEntries(Object.keys(x).filter(k=>x[k]!==undefined).sort().map(k=>[k,JSON.parse(stable(x[k]))])) : x);
-const normalize=x=>String(x??'').normalize('NFKC').trim().toLowerCase().replace(/[’]/g,"'").replace(/[‐‑]/g,'-').replace(/\s+/g,' ');
+
 const levels=['Lv.1','Lv.2','Lv.3','Lv.4','Lv.5'];
 const validLevel=n=>Number.isInteger(n)&&n>=0&&n<=4;
 const sources=new Set(['MANUAL','PASTE','IMAGE','SYSTEM']);
@@ -52,22 +54,33 @@ export function createService({dataDir=loadConfig().dataDir,now=()=>new Date(),r
   }
   function currentSelection() { const key=repository.get('state','selection'); return key ? selectionFor(key.id) : null; }
   function saveSelection(selection) { repository.put('selection',selection.id,selection);repository.put('state','selection',{id:selection.id});return selection; }
-  function inTime(word,time) {
-    if(!time||time==='all') return true;
-    const timezone=getPreferences().timezone;
-    const difference=dayOrdinal(dateKey(stamp(),timezone))-dayOrdinal(dateKey(word.last_added_at,timezone));
-    return time==='today'?difference===0:time==='yesterday'?difference===1:time==='7days'?difference>=0&&difference<7:time==='earlier'?difference>=7:false;
+  function calendar() {
+    const timezone = getPreferences().timezone;
+    const format = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' });
+    const day = format.format(new Date(stamp()));
+    const key = offset => new Date((dayOrdinal(day) - offset) * 86400000).toISOString().slice(0, 10);
+    const ranges = {today:[day,day], yesterday:[key(1),key(1)], '7days':[key(6),day], earlier:[null,key(7)]};
+    return {
+      range(time) {
+        const [start_date, end_date] = ranges[time];
+        return {timezone, start_date, end_date, inclusive:true};
+      },
+      matches(word, time) {
+        const [start, end] = ranges[time];
+        const added = format.format(new Date(word.last_added_at));
+        return (!start || added >= start) && added <= end;
+      }
+    };
   }
   function listWords(args={}) {
     check(!args.time||['today','yesterday','7days','earlier','all'].includes(args.time),'时间筛选无效。');
     check(!args.levels||args.levels.every(validLevel),'熟练度筛选无效。');
-    const query=normalize(args.query??'');
-    const words=repository.allWords().filter(w=>inTime(w,args.time)&&(!args.levels?.length||args.levels.includes(w.familiarity_level))&&(!query||w.word.includes(query)||w.user_note?.includes(query)||w.meaning?.includes(query))&&(!args.forgotten||w.add_count>=3||repository.events(w.id).some(e=>e.type==='READD'&&e.metadata.before?.familiarity_level>=3)))
+    const dates = args.time && args.time !== 'all' ? calendar() : null;
+    const forgotten = args.forgotten ? repository.forgottenIds() : null;
+    const words = repository.allWords().filter(wordFilter(args))
+      .filter(w => (!dates || dates.matches(w,args.time)) && (!forgotten || w.add_count >= 3 || forgotten.has(w.id)))
       .sort((a,b)=>b.last_added_at.localeCompare(a.last_added_at)||a.word.localeCompare(b.word));
-    const day=dateKey(stamp(),getPreferences().timezone); const ordinal=dayOrdinal(day);
-    const key=x=>new Date(x*86400000).toISOString().slice(0,10);
-    const ranges={today:[day,day],yesterday:[key(ordinal-1),key(ordinal-1)],'7days':[key(ordinal-6),day],earlier:[null,key(ordinal-7)]};
-    return {words,time_range:args.time&&args.time!=='all'?{timezone:getPreferences().timezone,start_date:ranges[args.time][0],end_date:ranges[args.time][1],inclusive:true}:null};
+    return {words, time_range: dates?.range(args.time) ?? null};
   }
   function preview(items,source,duplicateCount=0) {
     const seen=new Set(); const output=[];
@@ -78,21 +91,31 @@ export function createService({dataDir=loadConfig().dataDir,now=()=>new Date(),r
       const existing=repository.byNormalized(word);
       const previous=existing?.familiarity_level;
       const proposed=existing?Math.max(previous>1?previous-1:previous,0):1;
-      output.push({id:id(),word,raw_input:String(raw),user_note:entry.user_note??'',level:proposed,previous_level:previous??null,existing:!!existing,existing_version:existing?.version??null,uncertain:!!entry.uncertain||!/^[\p{L}]+(?:['\- ][\p{L}]+)*$/u.test(word),included:true});
+      output.push({id:id(),word,raw_input:String(raw),user_note:entry.user_note||existing?.user_note||'',level:proposed,previous_level:previous??null,existing:!!existing,existing_version:existing?.version??null,uncertain:!!entry.uncertain||!/^[\p{L}]+(?:['\- ][\p{L}]+)*$/u.test(word),included:true});
     }
     check(output.length>0,'没有识别到可确认的单词。'); check(output.length<=500,'单次导入最多500个词，请分批加入。');
     const result={import_id:id(),items:output,new_count:output.filter(x=>!x.existing).length,existing_count:output.filter(x=>x.existing).length,duplicate_count:duplicateCount};
     repository.put('import',result.import_id,{...result,source,created_at:stamp(),confirmed:false});return result;
   }
   function weightedSample(pool,count,avoid=[]) {
+    if (!count || !pool.length) return [];
     const chosen=[];const eligible=[...pool];const avoidSet=new Set(avoid);
+    const timestamp = Date.parse(stamp());
+    const counts = repository.recentUsage(new Date(timestamp - 7*86400000).toISOString());
+    const weightsById = new Map(pool.map(w => {
+      const last = Math.max(Date.parse(w.last_article_at ?? w.first_added_at), Date.parse(w.last_conversation_at ?? w.first_added_at));
+      const days = Math.max(0, (timestamp-last)/86400000);
+      const weight = SELECTION_WEIGHTS.familiarity[w.familiarity_level] * (1+Math.min(days,45)/15)
+        * (1+Math.min(w.add_count-1,8)*.2) / (1+(counts.get(w.id) ?? 0)*.35);
+      return [w.id, weight];
+    }));
     for(let i=0;i<count&&eligible.length;i++) {
       const categoryDraw=random();const category=categoryDraw<SELECTION_WEIGHTS.strata[0]?'low':categoryDraw<SELECTION_WEIGHTS.strata[0]+SELECTION_WEIGHTS.strata[1]?'middle':'any';
       let candidates=eligible.filter(w=>!avoidSet.has(w.id));
       if(!candidates.length)candidates=eligible;
       const group=candidates.filter(w=>category==='low'?w.familiarity_level<=1:category==='middle'?w.familiarity_level>=2&&w.familiarity_level<=3:true);
       if(group.length)candidates=group;
-      const weights=candidates.map(w=>{const last=Math.max(Date.parse(w.last_article_at??w.first_added_at),Date.parse(w.last_conversation_at??w.first_added_at));const days=Math.max(0,(Date.parse(stamp())-last)/86400000);const recent=repository.events(w.id).filter(e=>['ARTICLE','CONVERSATION'].includes(e.type)&&Date.parse(e.timestamp)>=Date.parse(stamp())-7*86400000).length;return SELECTION_WEIGHTS.familiarity[w.familiarity_level]*(1+Math.min(days,45)/15)*(1+Math.min(w.add_count-1,8)*.2)/(1+recent*.35);});
+      const weights=candidates.map(w => weightsById.get(w.id));
       let draw=random()*weights.reduce((a,b)=>a+b,0);let index=weights.length-1;for(let j=0;j<weights.length;j++){draw-=weights[j];if(draw<=0){index=j;break;}}
       const w=candidates[index];chosen.push(w);eligible.splice(eligible.findIndex(x=>x.id===w.id),1);
     }return chosen;
@@ -101,11 +124,22 @@ export function createService({dataDir=loadConfig().dataDir,now=()=>new Date(),r
     const mode=args.mode??'auto';check(['auto','manual','mixed'].includes(mode),'选词方式无效。');
     const autoCount=args.auto_count??4;check(Number.isInteger(autoCount)&&autoCount>=0&&autoCount<=100,'自动补词数量应为0～100。');
     const manualIds=[...new Set(args.manual_ids??[])];const excludedIds=[...new Set(args.excluded_ids??[])];
-    const manual=manualIds.map(wordFor);const all=repository.allWords();const today=mode==='manual'||args.include_today===false?[]:all.filter(w=>inTime(w,'today')&&!w.paused&&!excludedIds.includes(w.id));
+    const manual=manualIds.map(wordFor);
+    const includeToday = !previous && mode !== 'manual' && args.include_today !== false;
+    const sample = mode !== 'manual' && autoCount > 0;
+    const today = [], older = [];
+    if (includeToday || sample) {
+      const dates = calendar(), excluded = new Set(excludedIds);
+      for (const word of repository.allWords()) {
+        if (word.paused || excluded.has(word.id)) continue;
+        if (dates.matches(word, 'today')) { if (includeToday) today.push(word); }
+        else if (sample) older.push(word);
+      }
+    }
     const locked=new Map();for(const w of today)locked.set(w.id,{...w,sources:['today'],reason:'今天主动加入'});
     for(const w of manual)locked.set(w.id,{...w,sources:[...(locked.get(w.id)?.sources??[]),'manual'],reason:locked.has(w.id)?'今日词 · 手动必选':'手动必选'});
     if(previous){locked.clear();for(const w of previous.words.filter(w=>!w.sources.includes('auto')))locked.set(w.id,{...wordFor(w.id),sources:w.sources,reason:w.reason});}
-    const pool=all.filter(w=>!locked.has(w.id)&&!excludedIds.includes(w.id)&&!w.paused&&!inTime(w,'today'));
+    const pool=older.filter(w=>!locked.has(w.id));
     const auto=mode==='manual'?[]:weightedSample(pool,autoCount,previous?.words.filter(w=>w.sources.includes('auto')).map(w=>w.id));
     const words=[...locked.values(),...auto.map(w=>({...w,sources:['auto'],reason:w.add_count>=3?'反复加入，适合复现':w.familiarity_level<=1?'旧词 · 仍需巩固':'旧词 · 间隔复现'}))];
     return {id:previous?.id??id(),mode,include_today:args.include_today!==false,words,manual_ids:manualIds,excluded_ids:excludedIds,auto_count:autoCount,updated_at:stamp()};
@@ -126,7 +160,7 @@ export function createService({dataDir=loadConfig().dataDir,now=()=>new Date(),r
     return {high,weight,recommended_min_words:recommended,suggestions:high?[{action:'increase_length',min_words:recommended},{action:'split',parts:groups.length},{action:'reduce',message:'由你取消部分词；今日词与手动必选不会自动删除。'}]:[],groups:high?groups:[],note:'负载为启发式估算，并非文章质量评分。'};
   }
   function makeGeneration(selection,config,part={}) {
-    return {id:id(),selection_id:selection.id,config,words:selection.words,...part,created_at:stamp(),instructions:`Use the ChatGPT host subscription model only. Write a coherent postgraduate English reading passage on ${config.topic}; ${config.min_words}–${config.max_words} words, ${config.difficulty} difficulty, ${config.syntax} syntax. ${part.plan_id?`This is part ${part.part_index+1} of ${part.part_count} in a fixed coverage plan; write a complete readable passage for this part. `:''}Preserve ALL fixed target words: ${selection.words.map(w=>w.word).join(', ')}. Naturally repeat familiarity 0/1 words twice where appropriate, varying collocations. Plan argument progression and paragraphs before prose. Return title, topic, article, syntax_features and quality_checks with naturalness_notes and argument_notes. Call tokenize_article with the FINAL prose, then build word_map for EVERY requires_mapping token and ALL target occurrences: token_index, lemma, part_of_speech, Chinese meaning, Chinese contextual_meaning, collocation, phonetic (accurate IPA), definitions (2–4 common senses with abbreviated part_of_speech and Chinese meaning), related_words (word/meaning word-family entries; empty if none or uncertain), synonyms (word/meaning including distinctions), and example (sentence/translation bilingual example). Never invent etymology. Different occurrences may have different meanings. Call validate_article and repair errors before save_article with this generation ID. Do not claim a saved or generated result until tools succeed. No paid API or external model calls.`};
+    return {id:id(),selection_id:selection.id,config,words:selection.words,...part,created_at:stamp(),instructions:`Use the ChatGPT host subscription model only. Write a coherent postgraduate English reading passage on ${config.topic}; ${config.min_words}–${config.max_words} words, ${config.difficulty} difficulty, ${config.syntax} syntax. ${part.plan_id?`This is part ${part.part_index+1} of ${part.part_count} in a fixed coverage plan; write a complete readable passage for this part. `:''}Preserve ALL fixed target words: ${selection.words.map(w=>w.word).join(', ')}. Naturally repeat familiarity 0/1 words twice where appropriate, varying collocations. Plan argument progression and paragraphs before prose. Return title, topic, article, syntax_features and quality_checks with naturalness_notes and argument_notes. Call tokenize_article with the FINAL prose, then build word_map for EVERY requires_mapping token and ALL target occurrences: token_index, surface_form, target (boolean), lemma, part_of_speech, Chinese meaning, Chinese contextual_meaning, collocation and phonetic (accurate IPA). For target phrases use exact start and end offsets from the first and last tokens instead of token_index; do not overlap mappings. Keep the draft compact. Extended dictionary entries (definitions, related_words, synonyms, example) are optional and can be added later on demand. Never invent etymology. Different occurrences may have different meanings. Call validate_article and repair errors before save_article with this generation ID. Do not claim a saved or generated result until tools succeed. No paid API or external model calls.`};
   }
   function validateArticle(raw,selection,config) {
     check(raw&&typeof raw.article==='string'&&raw.article.trim()&&typeof raw.title==='string'&&raw.title.trim(),'生成结果缺少标题或正文。');
@@ -179,16 +213,14 @@ export function createService({dataDir=loadConfig().dataDir,now=()=>new Date(),r
       }
       case 'add_words': {
         check(typeof args.text==='string'&&args.text.length<=50000,'请输入单词，单次文字不超过50000字符。');const source=args.source??'PASTE';check(sources.has(source),'导入来源无效。');
-        const rows=args.text.split(/[\r\n,，;；、\t]+/).map(x=>x.trim()).filter(Boolean);
-        const items=rows.flatMap(row=>{const split=row.match(/^([A-Za-z][A-Za-z’'\-]*(?: [A-Za-z][A-Za-z’'\-]*)*)\s*[:：–]\s*(.+)$/);if(split)return [{word:split[1],user_note:split[2]}];if(/[\u3400-\u9fff]/.test(row)){const match=row.match(/^([A-Za-z][A-Za-z’'\-]*)\s*(.*)$/);return match?[{word:match[1],user_note:match[2]}]:[{word:row,uncertain:true}];}return row.includes(' ')?row.split(/\s+/):[row];});
-        return preview(items,source);
+        return preview(parseWordInput(args.text),source);
       }
       case 'import_words_from_image': { check(Array.isArray(args.recognized_items),'请让宿主识别图片后提供真实识别条目。');return preview(args.recognized_items,'IMAGE'); }
       case 'confirm_import': {
         const batch=repository.get('import',args.import_id)??fail('IMPORT_NOT_FOUND','导入确认已失效，请重新输入。');if(batch.confirmed)fail('IMPORT_ALREADY_CONFIRMED','这批词已经保存，不会重复加入。');
         check(Array.isArray(args.items),'请提供确认词表。');const seenIds=new Set(),seenWords=new Set();const words=[],events=[];
         for(const item of args.items){check(batch.items.some(x=>x.id===item.id)&&!seenIds.has(item.id),'确认条目不属于这次导入或重复。');seenIds.add(item.id);if(!item.included)continue;
-          const word=normalize(item.word);check(word.length>0&&word.length<=120&&/^[\p{L}]+(?:['\- ][\p{L}]+)*$/u.test(word),'请核对单词拼写。');check(validLevel(item.level),'熟练度应为0～4。');if(seenWords.has(word))continue;seenWords.add(word);
+          const word=normalize(item.word);check(word.length>0&&word.length<=120&&/^[\p{L}]+(?:['\- ][\p{L}]+)*$/u.test(word),'请核对单词拼写。');check(validLevel(item.level),'熟练度应为0～4。');check(!seenWords.has(word),'核对列表中有重复单词，请取消勾选重复项。');seenWords.add(word);
           const before=repository.byNormalized(word,true);const existing=before&&!before.deleted;const timestamp=stamp();const staged=batch.items.find(x=>x.id===item.id);
           if(staged.word!==word&&existing)fail('IMPORT_REVIEW_REQUIRED','修改后的词已在词库，请重新输入该词核对降级与现有等级。',{word:before});
           if(staged.word===word&&((existing&&before.version!==staged.existing_version)||(!existing&&staged.existing)))fail('VERSION_CONFLICT','确认期间词库发生更新，请重新导入以核对等级。',{word:before});
@@ -254,7 +286,7 @@ export function createService({dataDir=loadConfig().dataDir,now=()=>new Date(),r
       }
       case 'save_article': {
         const generation=repository.get('generation',args.generation_id)??fail('GENERATION_NOT_FOUND','文章准备记录不存在。');if(generation.lesson_id)return {article:articleFor(generation.lesson_id)};
-        const article=validateArticle(args.draft,{id:generation.selection_id,words:generation.words},generation.config);if(generation.plan_id){article.plan_id=generation.plan_id;article.part_index=generation.part_index;article.part_count=generation.part_count;}repository.put('article',article.lesson_id,article);repository.put('generation',generation.id,{...generation,lesson_id:article.lesson_id});
+        const article=validateArticle(args.draft,{id:generation.selection_id,words:generation.words},generation.config);article.generation_id=generation.id;if(generation.plan_id){article.plan_id=generation.plan_id;article.part_index=generation.part_index;article.part_count=generation.part_count;}repository.put('article',article.lesson_id,article);repository.put('generation',generation.id,{...generation,lesson_id:article.lesson_id});
         for(const w of article.target_words){const before=wordFor(w.id);const after={...before,last_article_at:stamp(),article_count:before.article_count+1,version:before.version+1};event('ARTICLE','SYSTEM',before,after,{lesson_id:article.lesson_id});}return {article};
       }
       case 'get_article': return {article:articleFor(args.lesson_id)};

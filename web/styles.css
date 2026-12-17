@@ -699,3 +699,16 @@ button.primary{box-shadow:none}button.primary:hover:enabled{box-shadow:none}
     min-width: 44px;
   }
 }
+/* Keep recovery and editing actions in the scrollable task they belong to. */
+.message-recovery{margin:12px 0;padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--soft);overflow-wrap:anywhere}
+.message-recovery summary{cursor:pointer;color:var(--primary-strong);font-weight:600}
+.message-recovery textarea,.note-editor textarea{display:block;width:100%;resize:vertical;min-height:96px;font-size:16px}
+.note-editor{width:min(480px,96vw);padding:20px;overflow:auto;overflow-wrap:anywhere}
+.note-editor h2{margin:0 0 12px;font-size:18px}
+.note-actions,.topic-options{display:flex;flex-wrap:wrap;gap:8px}
+.note-actions{justify-content:flex-end;margin-top:12px}
+.topic-options button{min-height:36px;padding:6px 12px;border-radius:20px;color:var(--primary-strong);font-size:13px;overflow-wrap:anywhere}
+.review-context{overflow-wrap:anywhere;color:var(--muted)}
+.direct-library .word-check small{font-size:12px;line-height:1.45;overflow-wrap:anywhere}
+.direct-library .word-check strong{white-space:normal;overflow-wrap:anywhere}
+@media(max-height:480px){.direct-library .word-check small{font-size:11px}}

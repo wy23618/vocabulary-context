@@ -58,6 +58,16 @@ export class Repository {
     this.db.prepare('INSERT INTO words(id,normalized,deleted,data) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET normalized=excluded.normalized,deleted=excluded.deleted,data=excluded.data')
       .run(word.id, word.word.toLowerCase(), word.deleted ? 1 : 0, JSON.stringify(word));
   }
+  forgottenIds() {
+    const rows = this.db.prepare(`SELECT DISTINCT word_id FROM events WHERE type='READD'
+      AND json_extract(data, '$.metadata.before.familiarity_level') >= 3`).all();
+    return new Set(rows.map(row => row.word_id));
+  }
+  recentUsage(since) {
+    const rows = this.db.prepare(`SELECT word_id, count(*) AS total FROM events
+      WHERE type IN ('ARTICLE','CONVERSATION') AND timestamp >= ? GROUP BY word_id`).all(since);
+    return new Map(rows.map(row => [row.word_id, row.total]));
+  }
   putEvent(event) {
     this.db.prepare('INSERT INTO events VALUES(?,?,?,?,?)').run(event.id,event.word_id,event.type,event.timestamp,JSON.stringify(event));
   }

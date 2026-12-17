@@ -143,3 +143,38 @@ test('missing IPA blocks new articles and legacy batch fills only missing values
   const result=await call(s,'save_article_phonetics',{lesson_id:article.lesson_id,items,request_id});assert.equal(result.updated,1);assert.equal(result.remaining,0);assert.deepEqual(await call(s,'save_article_phonetics',{lesson_id:article.lesson_id,items,request_id}),result);
   const saved=(await s.execute('get_article',{lesson_id:article.lesson_id})).article;assert.equal(saved.word_map[0].phonetic,'/fixed/');assert.equal(saved.word_map[1].phonetic,second.phonetic);assert.equal(saved.article,article.article);
 });
+test('duplicate import preserves original notes, normalized search and review history', async t => {
+  const {s} = setup(t);
+  await add(s, 'retain：Keep In Mind', 4);
+  const batch = await call(s, 'add_words', {text:'RETAIN'});
+  assert.equal(batch.items[0].user_note, 'Keep In Mind');
+  await call(s, 'confirm_import', {import_id:batch.import_id, items:batch.items});
+  const result = await s.execute('list_words', {query:'ＫＥＥＰ in mind', forgotten:true, levels:[3]});
+  assert.deepEqual(result.words.map(w => w.word), ['retain']);
+});
+test('manual selection does not scan the library and suggestions use a single usage query', async t => {
+  const {s,time} = setup(t);
+  const {words} = await add(s,'retain sample assume imply gentle theory');
+  time('2026-10-15T00:00:00Z');
+  const repository = s.repository;
+  const allWords = repository.allWords.bind(repository);
+  repository.allWords = () => assert.fail('manual checkbox scanned the library');
+  await selection(s,{mode:'manual',manual_ids:[words[0].id]});
+  repository.allWords = allWords;
+  const recent = repository.recentUsage.bind(repository);
+  let queries = 0;
+  repository.recentUsage = since => { queries++; return recent(since); };
+  repository.events = () => assert.fail('per-word history query');
+  const result = await selection(s,{mode:'mixed',manual_ids:[words[0].id],auto_count:4});
+  assert.equal(queries,1);
+  assert.equal(new Set(result.words.map(w => w.id)).size,5);
+});
+test('pasting spreadsheet definitions keeps phrases and punctuation, duplicate corrections roll back', async t => {
+  const {s} = setup(t);
+  const batch = await call(s,'add_words',{text:'look up\t查阅，查询；仰望\nretain\t保持\naim\ttravel'});
+  assert.deepEqual(batch.items.map(x => x.word),['look up','retain','aim','travel']);
+  assert.equal(batch.items[0].user_note,'查阅，查询；仰望');
+  batch.items[3].word = 'aim';
+  await assert.rejects(call(s,'confirm_import',{import_id:batch.import_id,items:batch.items}),/重复单词/);
+  assert.equal((await s.execute('list_words')).words.length,0);
+});
