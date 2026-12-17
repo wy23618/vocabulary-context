@@ -49,7 +49,7 @@
 2. 打开账号的 [ChatGPT Plugins](https://chatgpt.com/plugins)，选择 **+ → Add custom MCP server → URL**，输入地址，认证选 **OAuth / Dynamic Client Registration**。完成风险确认及 **Create as a plugin**。账号/workspace 的创建权限和 rollout 仍需实际确认。若桌面没有创建入口，可在账号网页注册，再回桌面 App 使用；网页注册不代替桌面使用验收。[官方步骤](https://developers.openai.com/plugins/deploy/connect-chatgpt)。
 3. 授权页输入本机 `.env` 中 `VOCAB_OWNER_PASSWORD` 的值。不要把密码发给模型或贴到聊天中；该密码只用于个人词库登录，不是 OpenAI 凭据。服务只接受配置的精确 ChatGPT callback。
 4. 安装插件，在新聊天中 `@Vocabulary Context`。服务器发布了 Skill 导入扩展与 Skill resource；需要把本包 Skill 一起安装/导入，不能仅凭工具连接声称 Skill 已激活。桌面可通过已注册的 `vocabulary-context-local` 本地来源安装 Skill 包；注册后可执行 `node scripts/bind-chatgpt.mjs <实际技术ID>` 关联，再重新打包。远程 MCP 的已注册技术 ID 绑定方式见 [连接说明](docs/LOCAL-CONNECTION.md)。**本地目录不能被平板读取。** 平板使用同一账号/workspace 的远程插件。
-5. 说“加入 compelling、retain、diminish、impose、conventional”，在导入界面核对并确认，再选词。说“用这组词写一篇 AI 与大学学习的短篇文章”或点击生成。按钮使用标准 `ui/message` 发到当前宿主；宿主生成并调用 `validate_article` / `save_article` 后才展示文章。没有自动调用宿主模型的普通 MCP 工具，没有复制提示词到另一个聊天的流程。
+5. 说“加入 compelling、retain、diminish、impose、conventional”，在导入界面核对并确认，再选词。说“用这组词写一篇 AI 与大学学习的短篇文章”或点击生成。按钮使用标准 `ui/message` 发到当前宿主；宿主调用 `stage_passage` 后可预览正文，`save_article` 校验完成后才可查词。没有自动调用宿主模型的普通 MCP 工具，没有复制提示词到另一个聊天的流程。
 6. 桌面 Work 宿主已验证连接、词库、文章生成/重开、逐处查词和反馈撤销。独立 ChatGPT 桌面客户端与平板 App 的真实安装验收仍未完成。Voice 中调用插件工具也未验证；文字交流上下文的宿主承接已验证，实际用户发言记录仍需真实交流后产生。
 
 宿主若不支持消息触发、附件或 UI，界面会保留任务并明确提示；不会生成假文章。官方支持与实际验证的区分见 [宿主支持记录](docs/HOST-SUPPORT.md)。

@@ -20,7 +20,7 @@ export const configSchema = z.object({
 export const draftSchema = z.object({
   title:z.string().min(1).max(300), topic:z.string().min(1).max(500),
   article:z.string().min(1).max(40000),
-  word_map:z.array(z.object({
+  word_map:z.array(z.union([z.string().max(3400).describe("index|surface|lemma|pos|IPA|中文常用义|本句义|搭配 (inclusive first-last indices for a phrase)"),z.object({
     token_index:z.number().int().min(0).optional(),
     start:z.number().int().min(0).optional(),end:z.number().int().min(1).optional(),
     surface_form:word,lemma:word,part_of_speech:z.string().min(1).max(40),
@@ -31,10 +31,11 @@ export const draftSchema = z.object({
     related_words:z.array(z.object({word,meaning:z.string().max(500)}).strict()).max(8).optional(),
     synonyms:z.array(z.object({word,meaning:z.string().max(500)}).strict()).max(8).optional(),
     example:z.object({sentence:z.string().max(2000),translation:z.string().max(2000)}).strict().optional(),
-  }).strict()).max(4000),
+  }).strict()])).max(4000),
   syntax_features:z.array(z.object({sentence:z.string().min(1).max(3000),feature:z.string().min(1).max(200),explanation:z.string().min(1).max(3000)}).strict()).max(50),
   quality_checks:z.object({naturalness_notes:z.string().min(1).max(4000),argument_notes:z.string().min(1).max(4000)}).strict(),
 }).strict();
+const stagedDraft=draftSchema.pick({word_map:true,syntax_features:true,quality_checks:true}).extend({passage_id:id}).strict();
 const preview={import_id:id,items:array,new_count:z.number(),existing_count:z.number(),duplicate_count:z.number()};
 const selection={selection:obj.nullable(),warning:z.string().optional()};
 function tool(name,title,description,input,output,{read=false,destructive=false,ui=false}={}){
@@ -55,12 +56,13 @@ export const tools = [
   tool('reroll_auto_words','换一批旧词','Replace only automatic old words; keep retained today/manual anchors. Explain insufficient candidates.',{selection_id:id,request_id:req},selection),
   tool('save_selection','调整学习词组','Explicitly remove candidates or add mandatory words to current selection, keeping sources and no duplicates.',{selection_id:id,remove_ids:ids.default([]),add_ids:ids.default([]),request_id:req},selection),
   tool('assess_load','检查词汇负载','Deterministic heuristic, not an exam quality score. Gives length/split suggestions without dropping protected words.',{selection_id:id,config:configSchema},{high:z.boolean(),weight:z.number(),recommended_min_words:z.number(),suggestions:z.array(z.unknown())},{read:true}),
-  tool('prepare_article','准备宿主写作','Freeze target words and configuration. HOST subscription model must generate a real cohesive article and contextual definitions; then tokenize_article, validate_article, repair, save_article. No server model calls or charges.',{selection_id:id,config:configSchema,request_id:req},{generation:obj}),
+  tool('prepare_article','准备宿主写作','Freeze target words and configuration. HOST subscription model must generate a real cohesive article and contextual definitions; then stage_passage, save_article with built-in checks, repair on error. No server model calls or charges.',{selection_id:id,config:configSchema,request_id:req},{generation:obj}),
   tool('prepare_split_articles','准备完整分篇','Prepare frozen article generations for every suggested group, preserving the complete target set and current selection. Host must write, validate and save EVERY part. A single saved part is not completion of the group.',{selection_id:id,config:configSchema,request_id:req},{plan:obj}),
-  tool('get_generation','查看写作保存状态','Read generation status after a UI host message. Only saved plus persisted article means completion; sending a message alone is not success.',{generation_id:id},{generation:obj,status:z.enum(['prepared','saved']),article:obj.optional()},{read:true}),
-  tool('tokenize_article','取得正文位置','Return programmatic UTF-16 word offsets and token indices from final prose. Host should annotate token_index to avoid offset arithmetic. No storage or model request.',{article:z.string().min(1).max(40000)},{tokens:array,word_count:z.number()},{read:true}),
+  tool('get_generation','查看写作保存状态','Read generation status after a UI host message. Only saved plus persisted article means completion; sending a message alone is not success.',{generation_id:id,poll:z.boolean().optional(),known_passage_id:id.optional()},{generation:obj,status:z.enum(['prepared','saved']),article:obj.optional()},{read:true}),
+  tool('stage_passage','检查并暂存正文','Before glossing, check the frozen topic task, length, target coverage, paragraphs and repetition. If accepted, allows early reading without recording usage. Use passage_id to save annotations. Tokens are index:surface (* = required).',{generation_id:id,title:z.string().trim().min(1).max(300),article:z.string().min(1).max(40000),request_id:req},{accepted:z.boolean(),passage_id:id.optional(),tokens:z.array(z.string()),word_count:z.number(),preflight:obj}),
+  tool('tokenize_article','取得正文位置','With generation_id, preflight length, targets and repeated sentences before glossing. Returns compact tokens as index:surface, * marks required. Without generation_id returns detailed UTF-16 offsets.',{article:z.string().min(1).max(40000),generation_id:id.optional()},{tokens:z.array(z.union([obj,z.string()])),word_count:z.number(),preflight:obj.optional()},{read:true}),
   tool('validate_article','校验宿主生成文章','Check frozen target coverage, length, exact occurrences, content-word definition completeness, schema and supplied editorial notes. No save. Host must repair returned errors; no made-up definitions.',{generation_id:id,draft:draftSchema},{valid:z.boolean(),errors:z.array(z.unknown())},{read:true}),
-  tool('save_article','保存并展示阅读','Accept real host-generated article only after strict validation against frozen targets. Atomically persist article/maps and ARTICLE events once per generation. Returns reading UI; never return fixed sample prose.',{generation_id:id,draft:draftSchema,request_id:req},{article:obj},{ui:true}),
+  tool('save_article','保存并展示阅读','After stage_passage send draft with passage_id, word_map, syntax_features, quality_checks only. Also accepts full drafts. Validates before writing. Atomically persist article/maps and ARTICLE events once per generation. Returns reading UI; never return fixed sample prose.',{generation_id:id,draft:z.union([stagedDraft,draftSchema]),request_id:req},{article:obj},{ui:true}),
   tool('get_article','打开历史阅读','Retrieve saved article and occurrence-specific definitions; no generation. Display reading UI and restore position.',{lesson_id:id},{article:obj},{read:true,ui:true}),
   tool('list_articles','查看历史文章','Read saved article summaries.',{}, {articles:array},{read:true}),
   tool('record_word_feedback','明确词义反馈','Explicit unknown=0, vague=2, known=max(current,3). For library words provide current expected_version (read list_words first). Reject stale edits across devices. Non-library words return suggestion without silent add. Lookup alone does nothing.',{lesson_id:id,occurrence_id:id,feedback:z.enum(['unknown','vague','known']),expected_version:version.optional().describe('Required when the occurrence belongs to a stored word; use the current library version.'),request_id:req},{word:obj.optional(),event_id:id.optional(),suggestion:z.string().optional()}),

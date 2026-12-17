@@ -27,10 +27,26 @@ try {
   await expect(ui.locator('.session-word')).toHaveCount(9);
   await expect(ui.locator('.match-count')).toHaveText('筛选出 75 词');
   await expect(ui.locator('.muted-count')).toHaveText('302');
+  const focus=async (label,area,slug)=>{
+    const button=name=>ui.getByRole('button',{name,exact:true});
+    const size=()=>ui.locator(area).evaluate(el=>el.clientHeight);
+    const before=await size();
+    await button(label).tap();
+    await expect(ui.locator('.navigation')).toBeHidden();
+    await expect(button('退出专注')).toBeInViewport({ratio:1});
+    assert.ok(await size()>=before+44);
+    if(page.viewportSize().height===742) {
+      await page.waitForTimeout(300);
+      await page.screenshot({path:'docs/previews/focus-'+slug+'.png'});
+    }
+    await button('退出专注').tap();
+    await expect(ui.locator('.navigation')).toBeVisible();
+  };
   for(const [width,height] of [[1180,742],[1024,700],[940,622],[1280,822]]) {
     await page.setViewportSize({width,height});
     await expect.poll(()=>ui.locator('.app-shell').evaluate(el=>el.clientWidth)).toBe(width);
     await expect.poll(()=>ui.locator('.app-shell').evaluate(el=>el.offsetHeight)).toBe(height-22);
+    await focus('专注选词','.library-main','library');
     await page.screenshot({path:'docs/previews/landscape-'+width+'.png'});
     const metrics=await ui.locator('.app-shell').evaluate(shell=>{
       const bounds=selector=>shell.querySelector(selector).getBoundingClientRect();
@@ -79,12 +95,13 @@ try {
     for(const [tab,action,slug] of [['阅读','生成阅读','reading'],['英语交流','开始交流','conversation']]) {
       await button(tab).tap();
       await expect(button(action)).toBeEnabled();
+      if(slug==='conversation') await focus('专注交流','.conversation-form','conversation');
       await page.screenshot({path:'docs/previews/'+slug+'-'+width+'x'+(height-22)+'.png'});
       const bounds=await button(action).boundingBox();
       const info=await ui.locator('.task-form').evaluate(el=>[el.clientWidth,el.clientHeight,el.scrollHeight,el.scrollWidth]);
       console.log(width,height,slug,bounds.y+bounds.height,info);
       assert.ok(bounds.y+bounds.height<=height-80);
-      await expect(ui.locator('.practice-panel .selected-chips span')).toHaveCount(8);
+      await expect(ui.locator('.practice-panel .selected-chips>span')).toHaveCount(8);
       await ui.locator('.practice-picker summary').tap();
       await expect(ui.locator('.practice-picker input[type=search]')).toBeInViewport();
       await expect(ui.locator('.conversation-picker-list label').first()).toBeInViewport();

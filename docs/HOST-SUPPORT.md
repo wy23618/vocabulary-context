@@ -51,7 +51,7 @@ UI 用户选择文件时，可检查 `window.openai.uploadFile` / `getFileDownlo
 
 1. UI 调用 `prepare_article`，保存目标词、配置与唯一请求 ID，取得完整生成要求和严格 schema。
 2. UI 使用 `ui/message` 发送完整准备消息并触发文字确认；原生语音是否承接该消息中的主题与开场白，仍需在真实宿主实测。[UI 标准与兼容接口](https://developers.openai.com/plugins/build/chatgpt-ui)、[ChatGPT 扩展 reference](https://developers.openai.com/plugins/reference)。
-3. 模型读取 Skill / 生成要求，生成真实文章和每个出现位置的释义，调用 `validate_article`。校验失败应根据真实错误修复，然后重验；不得以示例文章或提示词代替结果。
+3. 模型读取 Skill / 生成要求，生成真实文章和每个出现位置的释义，优先用 `stage_passage` 暂存正文，再用 `save_article` 校验并保存释义。完整稿也可以单独调用 `validate_article` 预检。校验失败应根据真实错误修复，然后重验；不得以示例文章或提示词代替结果。
 4. 模型调用 `save_article`，服务重新校验并以同一请求 ID 幂等保存。UI 查询该请求的实际状态，只有读到已保存文章才显示完成并进入阅读。
 
 上面是本产品的设计流程，**不是官方预制的文章生成服务**。官方支持 Skill 组织工具顺序、返回结构与修复策略，但模型的遵循程度和工具调用仍需真机验收。[Skill 工作流边界](https://developers.openai.com/plugins/build/skills)、[Skill 激活与 MCP 分工](https://developers.openai.com/plugins/concepts/skills)。

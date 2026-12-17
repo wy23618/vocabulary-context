@@ -84,7 +84,7 @@ function VocabularyApp() {
   const [readerOrigin,setReaderOrigin] = useState('practice');
   const libraryScroll = useRef(0);
   const libraryPageKey = useRef('');
-  const [focusReading,setFocusReading] = useState(false);
+  const [focusPage,setFocusPage] = useState(null);
   const [readingPosition,setReadingPosition] = useState(0);
   const [compactFiltersOpen, setCompactFiltersOpen] = useState(false);
   const [displayMode, setDisplayMode] = useState('inline'), [expanding, setExpanding] = useState(false);
@@ -110,7 +110,7 @@ function VocabularyApp() {
   const shellRef = useRef(null);
   const [selection, setSelection] = useState(null), [config, setConfig] = useState(defaults), [article, setArticle] = useState(null), [occurrence, setOccurrence] = useState(null);
   useEffect(() => {
-    if (page !== 'read' || displayMode !== 'fullscreen') setFocusReading(false);
+    if (page !== focusPage || displayMode !== 'fullscreen') setFocusPage(null);
   }, [page,displayMode]);
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(''), [undo, setUndo] = useState([]);
   useEffect(() => { if (!notice) return; const timer = setTimeout(() => setNotice(''), 5500); return () => clearTimeout(timer); }, [notice]);
@@ -119,6 +119,10 @@ function VocabularyApp() {
   const byId = useMemo(() => new Map(words.map(w => [w.id, w])), [words]);
   const selectedIds = useMemo(() => new Set(manualIds), [manualIds]);
   const sessionWords = manualIds.map(id => byId.get(id)).filter(Boolean);
+  const [staged,setStaged] = useState(null);
+  const earlyPane = useRef(null);
+  const previewPosition = useRef(null);
+  const [previewText,setPreviewText] = useState(null);
   const [load, setLoad] = useState(null), [generation, setGeneration] = useState(null), [waiting, setWaiting] = useState(false), [splitPlan, setSplitPlan] = useState(null), [splitProgress, setSplitProgress] = useState(0);
   const [conversation, setConversation] = useState(null), [conversationTopic, setConversationTopic] = useState(''), [conversationMode, setConversationMode] = useState('balanced');
   const [customOpening, setCustomOpening] = useState(''), [voicePrepared, setVoicePrepared] = useState(false);
@@ -274,7 +278,11 @@ function VocabularyApp() {
       }
       if (prefs.config) setConfig({ ...defaults, ...prefs.config });
       if (prefs.filters) setFilters(old => ({...old, ...prefs.filters}));
-      if (data.active_generation?.status === 'prepared') setGeneration(data.active_generation.generation);
+      if (data.active_generation?.status === 'prepared') {
+        const {passage,...task} = data.active_generation.generation;
+        setGeneration(task);
+        if (passage) setStaged({...passage,taskId:task.id});
+      }
       if (prefs.split_plan) setSplitPlan(prefs.split_plan);
       await restoreSessions(prefs, true);
       if (incomingArticle.current && !prefs.split_plan) commitArticle(incomingArticle.current);
@@ -443,7 +451,11 @@ function VocabularyApp() {
     const saved = preferences.current.positions?.[article.lesson_id];
     const max = pane.scrollHeight - pane.clientHeight;
     pane.scrollTop = saved && saved.max !== max ? Math.round(saved.fraction * max) : preferences.current.scrolls?.[article.lesson_id] ?? 0;
-    if (!saved) trackReading({currentTarget:pane});
+    if (previewPosition.current?.id === article.generation_id && article.generation_id && previewPosition.current.text===article.article) {
+      pane.scrollTop=Math.round(previewPosition.current.fraction*max);
+      previewPosition.current=null;
+      trackReading({currentTarget:pane});
+    } else if (!saved) trackReading({currentTarget:pane});
     else setReadingPosition(saved.percent);
     if (occurrence) wordTrigger.current = document.getElementById('definition-' + occurrence.occurrence_id);
   }, [page, article?.lesson_id]);
@@ -536,13 +548,17 @@ function VocabularyApp() {
       throw error;
     }
   };
-  const pollGeneration = async (id, started = Date.now(), token = watchToken.current) => {
+  const pollGeneration = async (id, started = Date.now(), token = watchToken.current, knownPassage) => {
     try {
-      const data = await call('get_generation', { generation_id: id });
+      const data = await call('get_generation', { generation_id: id, poll:true, known_passage_id:knownPassage });
       if (token !== watchToken.current) return;
+      if (data.generation?.passage) {
+        const passage=data.generation.passage;
+        setStaged(old=>old?.passage_id===passage.passage_id ? old : {...passage,taskId:id});
+      }
       if (data.article && data.status === 'saved') { finishReading(data.article); return; }
       if (Date.now() - started > 180000) { setWaiting(false); notify('ChatGPT 还未返回保存后的文章。配置和任务已保留，可查看宿主聊天或继续检查。'); return; }
-      pollTimer.current = setTimeout(() => pollGeneration(id, started, token), 4000);
+      pollTimer.current = setTimeout(() => pollGeneration(id, started, token, data.generation?.passage?.passage_id ?? knownPassage), 3000);
     } catch (e) { if (token !== watchToken.current) return; setWaiting(false); setError(`暂时无法检查文章状态：${e.message}。任务已保留。`); }
   };
   const generate = () => run('generate', async () => {
@@ -560,7 +576,7 @@ function VocabularyApp() {
     const task = reusable ?? (await write('prepare_article', { selection_id: selected.id, config })).generation;
     libraryTask.current = page === 'library' ? task.id : null;
     setGeneration(task); setWaiting(true); setNotice('ChatGPT 正在准备文章与逐处释义。配置和目标词已保留。');
-    const sent = await sendPractice('reading', task.id, { role: 'user', content: [{ type: 'text', text: `请现在为 Vocabulary Context 完成文章任务 ${task.id}。使用当前宿主模型与现有订阅，不使用 API。先调用 get_generation（generation_id=${task.id}），若已保存则直接返回已保存结果，否则遵守 generation.instructions，根据冻结目标词和配置写真实考研英语文章，然后调用 tokenize_article 为主要实义词及每个目标词出现提供 token_index 对应的具体语境释义。调用 validate_article，修复全部错误，再调用 save_article（generation_id=${task.id}，draft，唯一 request_id）。save_article 成功后界面会自动显示文章，不要重复调用 get_article 刷新界面。不要只返回写作提示或宣称已完成；自然使用保留的今日词与手动必选词。任务配置：${JSON.stringify(task.config)}；目标词：${task.words.map(w => w.word).join(', ')}。` }] });
+    const sent = await sendPractice('reading', task.id, { role: 'user', content: [{ type: 'text', text: `请现在为 Vocabulary Context 完成文章任务 ${task.id}。使用当前宿主模型与现有订阅，不使用 API。先调用 get_generation（generation_id=${task.id}），若已保存则直接返回已保存结果，否则遵守 generation.instructions，根据冻结目标词和配置写真实考研英语文章。已有 generation.passage 时沿用正文与 passage_id，用 tokenize_article(article,generation_id) 获取索引。新稿用 stage_passage 暂存并预检篇幅、漏词和重复句。修好正文后按返回索引为全部实义词和每处目标词写精准中文语境释义，优先使用紧凑词条，直接调用内置完整校验的 save_article（generation_id=${task.id}，draft 仅含 passage_id、word_map、syntax_features、quality_checks，唯一 request_id）。若无 stage_passage 工具则沿用 tokenize_article(article) 和完整稿保存流程。校验失败按错误修复再保存。save_article 成功后界面会自动显示文章，不要重复调用 get_article 刷新界面。不要只返回写作提示或宣称已完成；自然使用保留的今日词与手动必选词。任务配置：${JSON.stringify(task.config)}；目标词：${task.words.map(w => w.word).join(', ')}。` }] });
     if (sent.isError) { setWaiting(false); throw new Error('宿主未接受生成请求；任务已保留。请在宿主聊天中让 Vocabulary Context 继续此任务。'); }
     clearTimeout(pollTimer.current); watchToken.current++; pollGeneration(task.id);
   });
@@ -588,7 +604,7 @@ function VocabularyApp() {
     const plan = reusable ?? (await write('prepare_split_articles', { selection_id: selected.id, config })).plan;
     setSplitPlan(plan); setGeneration(null); setWaiting(true); setSplitProgress(0);
     const groups = plan.parts.map((part, index) => `第${index + 1}篇 generation_id=${part.id}，主题=${part.config.topic}，篇幅=${part.config.min_words}–${part.config.max_words}词，冻结目标词：${part.words.map(word => word.word).join(', ')}。写作说明：${part.instructions}`).join('\n');
-    const result = await sendPractice('split', plan.id, { role: 'user', content: [{ type: 'text', text: `请使用当前宿主订阅模型为 Vocabulary Context 完成已准备的分篇计划 ${plan.id}，不使用付费 API。先调用 get_generation 检查每个任务，已经 saved 的跳过，仅继续 prepared 的任务。按以下冻结分组分别写自然考研阅读文章，保留整组所有今日词与手动词。每篇逐一调用 tokenize_article 为主要实义词及目标词所有出现提供真实语境释义，validate_article 并修复错误，save_article（对应 generation_id、draft、唯一 request_id）。逐篇实际保存，不能把一篇成功说成整组完成，全部保存后才报告整组覆盖。\n${groups}` }] });
+    const result = await sendPractice('split', plan.id, { role: 'user', content: [{ type: 'text', text: `请使用当前宿主订阅模型为 Vocabulary Context 完成已准备的分篇计划 ${plan.id}，不使用付费 API。先调用 get_generation 检查每个任务，已经 saved 的跳过，仅继续 prepared 的任务。按以下冻结分组分别写自然考研阅读文章，保留整组所有今日词与手动词。每篇遵守 generation.instructions，用 stage_passage 暂存并预检正文，为全部实义词及每处目标词提供紧凑语境释义，直接调用带完整校验的 save_article（对应 generation_id、draft、唯一 request_id）。逐篇实际保存，不能把一篇成功说成整组完成，全部保存后才报告整组覆盖。\n${groups}` }] });
     if (result.isError) { setWaiting(false); throw new Error('宿主未接受分篇请求；整组冻结任务已保留，可继续请求。'); }
     notify(`已请求 ChatGPT 准备 ${plan.parts.length} 篇文章；全部实际保存后才确认整组完成。`);
     clearTimeout(pollTimer.current); watchToken.current++; pollSplit(plan);
@@ -753,8 +769,17 @@ function VocabularyApp() {
     if (launch === 'reading') generate();
     else startConversation();
   }, [launch]);
+  const articleHints = useMemo(() => {
+    const hints = new Map();
+    for (const entry of article?.word_map ?? []) {
+      const key = normalize(entry.lemma);
+      if (!hints.has(key)) hints.set(key, '上次阅读 · '+entry.contextual_meaning);
+    }
+    return hints;
+  }, [article]);
+  const hintFor = word => wordNote(word) || articleHints.get(normalize(word.word)) || '';
   const panelProps = {
-    words, picked:sessionWords, selectedIds, note:wordNote, disabled, toggle:togglePracticeWord,
+    words, picked:sessionWords, selectedIds, note:hintFor, disabled, toggle:togglePracticeWord,
     saving:selectionSaving, retry:selectionRetry, openLibrary:() => setPage('library')
   };
   const reviewAction = <button className={livePractice ? 'primary' : undefined}
@@ -762,8 +787,24 @@ function VocabularyApp() {
     {reviewRequested ? '等待分析保存…' : '结束并复盘'}
   </button>;
   function showReview() { document.querySelector('.conversation-review')?.scrollIntoView({block:'start'}); }
+  const closePreview = () => {
+    const pane=earlyPane.current;
+    if (pane && previewText) {
+      const fraction=pane.scrollTop/Math.max(1,pane.scrollHeight-pane.clientHeight);
+      if (article?.generation_id===previewText.taskId && article.article===previewText.article && readingRef.current) {
+        const reader=readingRef.current;
+        reader.scrollTop=fraction*(reader.scrollHeight-reader.clientHeight);
+      } else previewPosition.current={id:previewText.taskId,text:previewText.article,fraction};
+    }
+    setPreviewText(null);
+  };
+  const early = staged && staged.taskId===generation?.id ? staged : null;
+  const focused = focusPage === page && displayMode === 'fullscreen';
+  const focusButton = <button className="quiet focus-toggle" aria-pressed={focused} onClick={() => setFocusPage(focused ? null : page)}>
+    {focused ? '退出专注' : {read:'专注阅读', library:'专注选词', conversation:'专注交流'}[page]}
+  </button>;
   const statusNotice = (error || notice) && <div className={`status-bar ${error ? 'error' : ''}`} role={error ? 'alert' : 'status'}><span>{error || notice}</span><div>{error && <button className="quiet" disabled={!ready || Boolean(busy)} onClick={reconnect}>重新连接</button>}{undo.length > 0 && <button className="quiet" disabled={disabled} onClick={undoChange}>撤销上次操作</button>}<button className="icon-button" aria-label="收起提示" disabled={!hydrated} onClick={() => { setError(''); setNotice(''); }}>×</button></div></div>;
-  return <main ref={shellRef} className="app-shell" data-display-mode={displayMode} data-focus-reading={focusReading && page === 'read'}>
+  return <main ref={shellRef} className="app-shell" data-display-mode={displayMode} data-focused={focused}>
     <section className="compact-host-launcher" aria-label="词库预览">
       <div><p className="eyebrow">VOCABULARY CONTEXT</p><h1>我的词库</h1><p className="muted small">{dataConnected ? `${words.length} 个单词${manualIds.length ? ` · 已选 ${manualIds.length} 个` : ''}` : '正在连接词库…'}</p></div>
       <button className="primary" disabled={expanding} aria-label="展开学习界面" onClick={expandWorkspace}>{expanding ? '正在展开…' : '展开词库'} <span aria-hidden="true">↗</span></button>
@@ -774,7 +815,7 @@ function VocabularyApp() {
     <div className="status-slot">{statusNotice}</div>
     {page === 'library' && <section className="workspace library-workspace direct-library">
       <div className="library-main">
-        <div className="section-heading library-heading"><div><p className="eyebrow">YOUR WORD LIBRARY</p><h1><span className="library-title">选择练习单词</span><span className="wide-only">我的词库</span> <span className="muted-count">{words.length}</span>{hasFilters && !filtering && <span className="wide-only match-count">筛选出 {matchingWords.length} 词</span>}</h1><p className="library-description">把认识的词，变成会用的词。</p></div>{article && <button className="quiet wide-only library-resume" title={article.title} onClick={() => { setReaderOrigin('library'); setPage('read'); }}>继续阅读</button>}<button id="import-opener" className="primary" disabled={disabled} onClick={() => { setImportOpen(true); setError(''); }}>＋ 录入新词</button></div>
+        <div className="section-heading library-heading"><div><p className="eyebrow">YOUR WORD LIBRARY</p><h1><span className="library-title">选择练习单词</span><span className="wide-only">我的词库</span> <span className="muted-count">{words.length}</span>{hasFilters && !filtering && <span className="wide-only match-count">筛选出 {matchingWords.length} 词</span>}</h1><p className="library-description">把认识的词，变成会用的词。</p></div>{article && <button className="quiet wide-only library-resume" title={article.title} onClick={() => { setReaderOrigin('library'); setPage('read'); }}>继续阅读</button>}{focusButton}<button id="import-opener" className="primary" disabled={disabled} onClick={() => { setImportOpen(true); setError(''); }}>＋ 录入新词</button></div>
         <div className="library-toolbar"><label className="search-field"><Icon name="search" size={18}/><span className="sr-only">搜索词库</span><input type="search" placeholder="搜索单词或笔记" value={filters.query} onChange={e => setFilters({ ...filters, query: e.target.value })} /></label><button className="quiet compact-filter-toggle" aria-label="展开筛选" aria-expanded={compactFiltersOpen} onClick={() => setCompactFiltersOpen(value => !value)}>{compactFiltersOpen ? '收起' : hasFilters ? '筛选 · 已启用' : '筛选'}</button>
         <div data-levels={filters.levels.length > 0} data-time={filters.time !== 'all'} className={`filters ${compactFiltersOpen ? 'compact-open' : ''}`}><SelectMenu label="加入时间" value={filters.time} onChange={time => setFilters({ ...filters, time })} options={[{ value: 'all', label: '全部时间' }, { value: 'today', label: '今天' }, { value: 'yesterday', label: '昨天' }, { value: '7days', label: '近 7 天' }, { value: 'earlier', label: '更早' }]} /><FloatingDetails className="filter-details" panelClass="level-options" label={<>熟练度{filters.levels.length ? ` · ${filters.levels.length} 档` : ''}</>}>{levels.map((text, i) => <label key={i}><input type="checkbox" checked={filters.levels.includes(i)} onChange={e => setFilters({ ...filters, levels: e.target.checked ? [...filters.levels, i] : filters.levels.filter(x => x !== i) })} /><LevelGlyph value={i} /><span>{text}</span></label>)}</FloatingDetails><label className="check-label forgotten-filter"><input type="checkbox" checked={filters.forgotten} onChange={e => setFilters({ ...filters, forgotten: e.target.checked })} />反复遗忘</label></div></div>
         <div className="library-browse-controls">
@@ -792,10 +833,10 @@ function VocabularyApp() {
         {!hydrated || filtering ? <p className="muted" role="status">{filtering ? '正在筛选…' : error ? '连接后即可查看词库。' : '正在读取词库…'}</p> : !matchingWords.length ? <Empty title={words.length ? onlySelected && !manualIds.length ? '还没选择练习词' : '暂时没有匹配的词' : '从今天的几个词开始'} action={!words.length ? <button className="primary" disabled={disabled} onClick={() => setImportOpen(true)}>录入新词</button> : <button className="quiet" onClick={clearFilters}>显示全部单词</button>}>{words.length ? '换一个筛选条件，或搜索其他词。' : '粘贴单词，或让 ChatGPT 识别单词本照片。保存后就能勾选练习。'}</Empty> : <div className="word-list" onScroll={event => {
           libraryScroll.current = event.currentTarget.scrollTop;
           remember({browse:{page:visiblePage,selected:onlySelected,scroll:libraryScroll.current}});
-        }}>{pageWords.map(word => { const caption = wordCaption(word); return <div className={`word-row ${selectedIds.has(word.id) ? 'is-selected' : ''} ${word.paused ? 'paused' : ''}`} key={word.id}><label className="word-check"><input type="checkbox" checked={selectedIds.has(word.id)} disabled={disabled} onChange={() => togglePracticeWord(word)} /><span><strong>{word.word}</strong>{(caption || word.learning_status === 'needs_review') && <small>{caption}{word.learning_status === 'needs_review' && <b className="conversation-word-badge">对话生词</b>}</small>}</span></label><LevelSelect value={word.familiarity_level} label={`${word.word} 熟练度`} disabled={disabled} onChange={level => editWord(word, { level })} /><FloatingDetails className="row-more" panelClass="row-menu" closeOnAction label={<span aria-label={`${word.word} 更多操作`}>···</span>}><button disabled={disabled} onClick={() => setNoteDraft({word, text: isSeedNote(word.user_note) ? '' : word.user_note || ''})}>编辑备注</button><button disabled={disabled} onClick={() => editWord(word, { paused: !word.paused })}>{word.paused ? '恢复自动选入' : '暂停自动选入'}</button><button className="danger" disabled={disabled} onClick={() => run('remove', async () => { const result = await write('remove_word', { word_id: word.id, expected_version: word.version }); setUndo(result.undo_event_ids ?? []); await refresh(); notify(`已移除 ${word.word}，可撤销。`); })}>移出词库</button></FloatingDetails></div>; })}</div>}
+        }}>{pageWords.map(word => { const caption = wordCaption(word) || hintFor(word); return <div className={`word-row ${selectedIds.has(word.id) ? 'is-selected' : ''} ${word.paused ? 'paused' : ''}`} key={word.id}><label className="word-check"><input type="checkbox" checked={selectedIds.has(word.id)} disabled={disabled} onChange={() => togglePracticeWord(word)} /><span><strong>{word.word}</strong>{(caption || word.learning_status === 'needs_review') && <small>{caption}{word.learning_status === 'needs_review' && <b className="conversation-word-badge">对话生词</b>}</small>}</span></label><LevelSelect value={word.familiarity_level} label={`${word.word} 熟练度`} disabled={disabled} onChange={level => editWord(word, { level })} /><FloatingDetails className="row-more" panelClass="row-menu" closeOnAction label={<span aria-label={`${word.word} 更多操作`}>···</span>}><button disabled={disabled} onClick={() => setNoteDraft({word, text: isSeedNote(word.user_note) ? '' : word.user_note || ''})}>编辑备注</button><button disabled={disabled} onClick={() => editWord(word, { paused: !word.paused })}>{word.paused ? '恢复自动选入' : '暂停自动选入'}</button><button className="danger" disabled={disabled} onClick={() => run('remove', async () => { const result = await write('remove_word', { word_id: word.id, expected_version: word.version }); setUndo(result.undo_event_ids ?? []); await refresh(); notify(`已移除 ${word.word}，可撤销。`); })}>移出词库</button></FloatingDetails></div>; })}</div>}
       </div><aside className="session-dock" aria-label="本次练习"><div className="session-heading"><span className="session-symbol"><Icon name="practice" size={22}/></span><div><p className="eyebrow">READY WHEN YOU ARE</p><h2>本次练习 <span className="wide-only picked-count">{manualIds.length} 词</span></h2></div><div className="wide-only picked-tools">{selectionSaving ? <span role="status">同步中…</span> : manualIds.length > 0 && <button className="quiet" disabled={disabled} onClick={() => updateSession([])}>清空勾选</button>}</div></div>
         <div className="session-dock-info"><FloatingDetails className="session-compact-tools" panelClass="row-menu" closeOnAction label={`已选 ${manualIds.length} 词`}><button onClick={() => setOnlySelected(value => !value)}>{onlySelected ? '显示全部单词' : '只看已选单词'}</button><button disabled={disabled} onClick={() => updateSession(ids => [...ids, ...pageWords.map(word => word.id)])}>选中本页</button>{hasFilters && <button onClick={clearFilters}>清除筛选</button>}<button disabled={disabled || !manualIds.length} onClick={() => updateSession([])}>清空勾选</button><button disabled={disabled} onClick={() => suggestSession('today')}>选中今天的词</button><button disabled={disabled} onClick={() => suggestSession('review')}>补充 4 个复习词</button></FloatingDetails><strong>{manualIds.length ? <>已选 <span className="session-count">{manualIds.length}</span> 个词</> : '从几个词开始'}</strong><span>{selectionError || (selectionSaving ? '正在同步选词…' : manualIds.length ? '勾选即生效，直接开始' : '也可以不选词，自由交流')}</span></div>
-        <div className="session-word-preview">{sessionWords.length ? <><div className="session-list-heading"><span>已选单词</span><button className="quiet" disabled={disabled} onClick={() => updateSession([])}>清空</button></div><div className="session-word-list">{sessionWords.map(word => <div className="session-word" key={word.id} title={wordNote(word) || word.word}><span><strong>{word.word}</strong>{wordNote(word) && <small>{wordNote(word)}</small>}</span><button className="icon-button" aria-label={`本次不练 ${word.word}`} disabled={disabled} onClick={() => togglePracticeWord(word)}>×</button></div>)}</div></> : <div className="session-empty"><Icon name="check" size={24}/><p>在左侧勾选单词<br/>让它们在下一次阅读中相遇。</p></div>}</div>
+        <div className="session-word-preview">{sessionWords.length ? <><div className="session-list-heading"><span>已选单词</span><button className="quiet" disabled={disabled} onClick={() => updateSession([])}>清空</button></div><div className="session-word-list">{sessionWords.map(word => <div className="session-word" key={word.id} title={hintFor(word) || word.word}><span><strong>{word.word}</strong>{hintFor(word) && <small>{hintFor(word)}</small>}</span><button className="icon-button" aria-label={`本次不练 ${word.word}`} disabled={disabled} onClick={() => togglePracticeWord(word)}>×</button></div>)}</div></> : <div className="session-empty"><Icon name="check" size={24}/><p>在左侧勾选单词<br/>让它们在下一次阅读中相遇。</p></div>}</div>
         <div className="wide-only practice-options">
           <button aria-label="阅读设置" disabled={disabled} onClick={() => setQuick('reading')}>
             <span>阅读主题</span><strong>{config.topic.trim() || '设置主题'}</strong><Icon name="arrow" size={16}/>
@@ -805,7 +846,7 @@ function VocabularyApp() {
           </button>
         </div>
         <div className="session-context"><span>阅读主题</span><strong>{config.topic || '还未设置主题'}</strong><small>{{short:'短篇 · 200–300 词',standard:'标准 · 350–500 词',long:'长篇 · 550–750 词',custom:`自定义 · ${config.min_words ?? 350}–${config.max_words ?? 500} 词`}[config.length]}</small></div>
-        <div className="session-dock-actions"><button className="primary" disabled={disabled || !manualIds.length && !waiting && !generation && !splitPlan} onClick={waiting || splitPlan ? () => setPage('practice') : generate}>{waiting || splitPlan ? '查看写作进度' : generation ? '继续上次写作' : <><Icon name="practice" size={18}/><span>开始阅读</span><Icon name="arrow" size={18}/></>}</button><button className={livePractice ? "conversation-start voice-ready" : "conversation-start"} disabled={disabled} onClick={livePractice ? () => setPage('conversation') : startConversation}><Icon name="conversation" size={18}/><span>{livePractice ? '交流与复盘' : '开始交流'}</span><Icon name="arrow" size={18}/></button></div>
+        <div className="session-dock-actions"><button className="primary" disabled={disabled || !manualIds.length && !waiting && !generation && !splitPlan} onClick={early ? () => setPreviewText(early) : waiting || splitPlan ? () => setPage('practice') : generate}>{early ? '先读正文' : waiting || splitPlan ? '查看写作进度' : generation ? '继续上次写作' : <><Icon name="practice" size={18}/><span>开始阅读</span><Icon name="arrow" size={18}/></>}</button><button className={livePractice ? "conversation-start voice-ready" : "conversation-start"} disabled={disabled} onClick={livePractice ? () => setPage('conversation') : startConversation}><Icon name="conversation" size={18}/><span>{livePractice ? '交流与复盘' : '开始交流'}</span><Icon name="arrow" size={18}/></button></div>
         {selectionRetry}
         <div className="session-dock-settings"><button className="quiet" disabled={disabled} onClick={() => setQuick('reading')}>阅读设置</button><span>·</span><button className="quiet" disabled={disabled} onClick={() => setQuick('chat')}>交流设置</button></div>
       </aside>
@@ -818,7 +859,8 @@ function VocabularyApp() {
             <button className="quiet" onClick={() => openConversation(config.topic)}>改为英语交流 →</button>
           </div>
           {['reading','split'].includes(unsent?.kind) && recoverMessage}
-          {splitPlan && <div className="pending-task" role="status"><p>分篇计划：已保存 {splitProgress} / {splitPlan.parts.length} 篇。每篇目标词已冻结，整组完成后再确认覆盖。</p>{!waiting && <><button disabled={disabled} onClick={() => { setWaiting(true); clearTimeout(pollTimer.current); watchToken.current++; pollSplit(splitPlan); }}>继续检查全部文章</button><button className="quiet" disabled={disabled} onClick={generateSplit}>继续请求未完成的分篇</button></>}</div>}{generation && !waiting && <div className="pending-task"><p>有一份尚未返回的文章任务，仍使用准备时的目标词与配置。</p><button disabled={disabled} onClick={continueGeneration}>继续检查保存结果</button><button className="quiet" disabled={disabled} onClick={() => { setGeneration(null); clearTimeout(pollTimer.current); watchToken.current++; notify('已放下等待中的任务；现在可以使用当前配置重新准备。'); }}>放下此任务，使用新配置</button></div>}{waiting && <div className="pending-task" role="status"><span className="loading-dot" />正在等待 ChatGPT 生成正文与释义，完成后自动显示。<button className="quiet" onClick={() => { clearTimeout(pollTimer.current); watchToken.current++; setWaiting(false); }}>暂时停止检查</button></div>}
+          {early && <button className="primary full-width" onClick={()=>setPreviewText(early)}>先读正文 · {early.word_count} 词</button>}
+          {splitPlan && <div className="pending-task" role="status"><p>分篇计划：已保存 {splitProgress} / {splitPlan.parts.length} 篇。每篇目标词已冻结，整组完成后再确认覆盖。</p>{!waiting && <><button disabled={disabled} onClick={() => { setWaiting(true); clearTimeout(pollTimer.current); watchToken.current++; pollSplit(splitPlan); }}>继续检查全部文章</button><button className="quiet" disabled={disabled} onClick={generateSplit}>继续请求未完成的分篇</button></>}</div>}{generation && !waiting && <div className="pending-task"><p>有一份尚未返回的文章任务，仍使用准备时的目标词与配置。</p><button disabled={disabled} onClick={continueGeneration}>继续检查保存结果</button><button className="quiet" disabled={disabled} onClick={() => { setGeneration(null); clearTimeout(pollTimer.current); watchToken.current++; notify('已放下等待中的任务；现在可以使用当前配置重新准备。'); }}>放下此任务，使用新配置</button></div>}{waiting && <div className="pending-task" role="status"><span className="loading-dot" />{early ? '正文已就绪，正在生成逐词释义。' : '正在等待 ChatGPT 生成正文与释义，完成后自动显示。'}<button className="quiet" onClick={() => { clearTimeout(pollTimer.current); watchToken.current++; setWaiting(false); }}>暂时停止检查</button></div>}
           <ReadingFields value={config} onChange={setConfig} disabled={disabled} topics={topicOptions} />
           {load?.high && !splitPlan && <div className="load-warning"><strong>这些词需要更多阅读空间</strong><p>按当前熟练度与复现次数，建议至少约 {load.recommended_min_words} 词。今日词和手动词不会被擅自移除。</p><button disabled={disabled || load.recommended_min_words > 2000} onClick={() => setConfig({ ...config, length: 'custom', min_words: load.recommended_min_words, max_words: Math.min(2000, Math.ceil(load.recommended_min_words * 1.25)) })}>增加篇幅</button><button onClick={() => setPage('library')}>调整词组</button><details><summary>拆篇建议</summary><p>{load.groups?.length ? load.groups.map((ids, index) => <span className="split-group" key={index}>第 {index + 1} 篇：{ids.map(id => selection.words.find(word => word.id === id)?.word ?? '').join(' · ')}</span>) : '可在宿主聊天中要求把整组词拆为多篇，每篇列明覆盖的词。'}</p></details></div>}
         </div>
@@ -830,18 +872,21 @@ function VocabularyApp() {
     </section>}
     {page === 'read' && article && <section className="reader-workspace"><div className="reader-toolbar"><button className="quiet" onClick={() => { setNotice(''); setPage(readerOrigin); }}>← {{history:'历史文章',library:'词库',practice:'阅读设置'}[readerOrigin]}</button>
       <span>{article.word_count} 词 · {readingPosition}%</span>
-      <button className="quiet focus-reading" aria-pressed={focusReading} onClick={() => setFocusReading(value => !value)}>{focusReading ? '退出专注' : '专注阅读'}</button><button className="quiet reading-display" disabled={disabled} onClick={() => { setSettingsDraft(appearance); setError(''); setSettingsOpen(true); }}>Aa 排版</button><button className="quiet" onClick={() => { openConversation(article.topic); }}>聊聊这个主题 →</button></div><progress className="reading-progress" aria-label="阅读位置" value={readingPosition} max="100"/><div className={`reader-layout ${occurrence ? 'has-active-definition' : ''}`}><article ref={readingRef} className="article-pane" onScroll={trackReading}><p className="eyebrow">{article.topic}</p><h1>{article.title}</h1><div className="article-meta">{article.word_map?.some(item => !item.phonetic?.trim()) && <button className="quiet" disabled={disabled} onClick={enrichArticlePhonetics}>补全本文缺失音标</button>}{activeAppearance.highlight ? '细线标出本次目标词。' : ''}点击有映射的词，即可查看语境释义。</div><div className="prose">{prose}</div>{article.quality_checks && <details className="reading-notes"><summary>文章写作说明</summary><p>{article.quality_checks.argument_notes}</p><p>{article.quality_checks.naturalness_notes}</p><small>由宿主模型作表达检查，不是考研质量评分。</small></details>}</article><aside className={`definition-panel ${occurrence ? 'has-definition' : ''}`} aria-label="语境释义">{occurrence ? <><div className="definition-heading">
+      {focusButton}<button className="quiet reading-display" disabled={disabled} onClick={() => { setSettingsDraft(appearance); setError(''); setSettingsOpen(true); }}>Aa 排版</button><button className="quiet" onClick={() => { openConversation(article.topic); }}>聊聊这个主题 →</button></div><progress className="reading-progress" aria-label="阅读位置" value={readingPosition} max="100"/><div className={`reader-layout ${occurrence ? 'has-active-definition' : ''}`}><article ref={readingRef} className="article-pane" onScroll={trackReading}><p className="eyebrow">{article.topic}</p><h1>{article.title}</h1><div className="article-meta">{article.word_map?.some(item => !item.phonetic?.trim()) && <button className="quiet" disabled={disabled} onClick={enrichArticlePhonetics}>补全本文缺失音标</button>}{activeAppearance.highlight ? '细线标出本次目标词。' : ''}点击有映射的词，即可查看语境释义。</div><div className="prose">{prose}</div>{article.quality_checks && <details className="reading-notes"><summary>文章写作说明</summary><p>{article.quality_checks.argument_notes}</p><p>{article.quality_checks.naturalness_notes}</p><small>由宿主模型作表达检查，不是考研质量评分。</small></details>}</article><aside className={`definition-panel ${occurrence ? 'has-definition' : ''}`} aria-label="语境释义">{occurrence ? <><div className="definition-heading">
       {sameWord.length > 1 ? <div className="word-positions">
         <button className="quiet" aria-label="上一处用法" disabled={wordIndex <= 0} onClick={() => jumpToOccurrence(sameWord[wordIndex-1])}>‹</button>
         <span aria-live="polite">同词 {wordIndex + 1} / {sameWord.length}</span>
         <button className="quiet" aria-label="下一处用法" disabled={wordIndex < 0 || wordIndex >= sameWord.length-1} onClick={() => jumpToOccurrence(sameWord[wordIndex+1])}>›</button>
-      </div> : <strong>语境释义</strong>}<button className="icon-button" aria-label="关闭释义并返回所选词" onClick={closeDefinition}>×</button></div><h2>{occurrence.surface_form}</h2><div className="pronunciation"><span className="pos-badge">{posLabel(occurrence.part_of_speech)}</span><span>{occurrence.phonetic || '音标待补全'}</span></div>{occurrence.lemma.toLowerCase() !== occurrence.surface_form.toLowerCase() && <p className="lemma-note">原形 · {occurrence.lemma}</p>}<div className="contextual-meaning"><span>在这句话中</span><p>{occurrence.contextual_meaning}</p></div><p className="general-meaning">{occurrence.meaning}</p>{occurrence.collocation && <div className="collocation"><span>搭配</span><p>{occurrence.collocation}</p></div>}<div className="reader-feedback">{source ? <div className="feedback-controls"><p>熟练度 · 当前 Lv.{source.familiarity_level + 1}</p><div>{[['unknown', '再学一次', '保存为 Lv.1'], ['vague', '有点印象', '保存为 Lv.3'], ['known', '能理解', '至少保存为 Lv.4']].map(([key, text, title]) => <button key={key} disabled={disabled} title={title} onClick={() => feedback(key)}>{text}</button>)}</div><small>点选后更新词库等级，可撤销。</small></div> : <button className="primary full-width" disabled={disabled} onClick={addReadingWord}>＋ 加入词库 · {occurrence.lemma}</button>}</div>
-      <DictionaryDetails item={occurrence} sentence={sentenceFor(occurrence)} />{(!occurrence.phonetic || !occurrence.definitions?.length || !occurrence.related_words || !occurrence.synonyms || !occurrence.example) && <button className="enrich-button full-width" disabled={disabled || detailsPending?.occurrence_id === occurrence.occurrence_id} onClick={enrichDefinition}>{detailsPending?.occurrence_id === occurrence.occurrence_id ? '正在补全词典资料…' : '补全音标、词族与例句 ↗'}</button>}<button className="quiet syntax-button" disabled={disabled} onClick={analyze}>{busy === 'analysis' ? '正在请求…' : '查看这一句的结构'}</button>{analysis && <div className="sentence-analysis"><strong>句子结构</strong><Analysis value={analysis} /></div>}</> : <div className="definition-empty">{article.target_words?.length > 0 && <div className="reader-targets"><h2>本文目标词</h2><p>点词跳到它第一次出现的位置。</p>
+      </div> : <strong>语境释义</strong>}<button className="icon-button" aria-label="关闭释义并返回所选词" onClick={closeDefinition}>×</button></div><h2>{occurrence.surface_form}</h2><div className="pronunciation"><span className="pos-badge">{posLabel(occurrence.part_of_speech)}</span><span>{occurrence.phonetic || '音标待补全'}</span></div>{occurrence.lemma.toLowerCase() !== occurrence.surface_form.toLowerCase() && <p className="lemma-note">原形 · {occurrence.lemma}</p>}<div className="contextual-meaning"><span>在这句话中</span><p>{occurrence.contextual_meaning}</p></div><div className="word-hints">
+        {occurrence.meaning !== occurrence.contextual_meaning && <p className="general-meaning"><small>常用义</small> {occurrence.meaning}</p>}
+        {source && wordNote(source) && ![occurrence.meaning,occurrence.contextual_meaning].includes(wordNote(source)) && <p><small>词库记录</small> {wordNote(source)}</p>}
+      </div>{occurrence.collocation && <div className="collocation"><span>搭配</span><p>{occurrence.collocation}</p></div>}<div className="reader-feedback">{source ? <div className="feedback-controls"><p>熟练度 · 当前 Lv.{source.familiarity_level + 1}</p><div>{[['unknown', '再学一次', '保存为 Lv.1'], ['vague', '有点印象', '保存为 Lv.3'], ['known', '能理解', '至少保存为 Lv.4']].map(([key, text, title]) => <button key={key} disabled={disabled} title={title} onClick={() => feedback(key)}>{text}</button>)}</div><small>点选后更新词库等级，可撤销。</small></div> : <button className="primary full-width" disabled={disabled} onClick={addReadingWord}>＋ 加入词库 · {occurrence.lemma}</button>}</div>
+      <DictionaryDetails item={occurrence} sentence={sentenceFor(occurrence)} prose={article.article} />{(!occurrence.phonetic || !occurrence.definitions?.length || !occurrence.related_words || !occurrence.synonyms || !occurrence.example) && <button className="enrich-button full-width" disabled={disabled || detailsPending?.occurrence_id === occurrence.occurrence_id} onClick={enrichDefinition}>{detailsPending?.occurrence_id === occurrence.occurrence_id ? '正在补全词典资料…' : '补全音标、词族与例句 ↗'}</button>}<button className="quiet syntax-button" disabled={disabled} onClick={analyze}>{busy === 'analysis' ? '正在请求…' : '查看这一句的结构'}</button>{analysis && <div className="sentence-analysis"><strong>句子结构</strong><Analysis value={analysis} /></div>}</> : <div className="definition-empty">{article.target_words?.length > 0 && <div className="reader-targets"><h2>本文目标词</h2><p>点词跳到它第一次出现的位置。</p>
       <div>{article.target_words.map(word => <button key={word.id} onClick={() => jumpToWord(word.id)}>{word.word}</button>)}</div></div>}<span aria-hidden="true">Aa</span><h2>把意思放回这一句</h2><p>点击正文中的词，释义会在这里切换。</p><small>查阅已经保存的释义，无需等待生成。</small></div>}</aside></div></section>}
     {page === 'conversation' && <section className="workspace conversation-workspace">
       <div className="conversation-grid single-conversation task-layout">
         <div className="conversation-form task-form">
-          <div className="task-heading"><h1>英语交流</h1>
+          <div className="task-heading"><h1>英语交流</h1>{focusButton}
             {conversation && <button className="quiet review-link" onClick={showReview}>{reviewRequested ? '查看复盘进度 ↓' : conversation.review ? '查看复盘 ↓' : '聊后复盘 ↓'}</button>}
           </div>
           {unsent?.kind === 'chat' && recoverMessage}
@@ -864,6 +909,13 @@ function VocabularyApp() {
       state={archive} update={setArchive} disabled={disabled} open={openHistory}
       refresh={() => run('history',async () => setArticles((await call('list_articles')).articles))}
       create={() => setPage('practice')} reuse={topic => { setConfig({...config,topic}); setPage('practice'); }}/>}
+    {previewText && <Dialog labelId="early-title" className="settings-modal early-reader" onClose={closePreview}>
+      <div className="task-heading"><h2 id="early-title">正文预览 · {previewText.word_count} 词</h2>
+        <button className="quiet" onClick={closePreview}>关闭预览</button></div>
+      <article ref={earlyPane} className="article-pane"><h1>{previewText.title}</h1><div className="prose">{previewText.article}</div></article>
+      <div className="early-status">{article?.generation_id===previewText.taskId ? <button className="primary" onClick={closePreview}>释义已就绪，进入查词阅读</button>
+        : <small>预览稿暂时不能查词，完整校验通过后才会保存。</small>}</div>
+    </Dialog>}
     {noteDraft && <Dialog labelId="note-title" className="import-modal note-editor" onClose={() => { if (!busy) setNoteDraft(null); }}>
       <h2 id="note-title">编辑备注 · {noteDraft.word.word}</h2>
       <textarea aria-label="单词备注" autoFocus maxLength={2000} rows={4} value={noteDraft.text} onChange={event => setNoteDraft({...noteDraft, text:event.target.value})} />
@@ -882,12 +934,15 @@ function posLabel(value = '') {
   const key = value.trim().toLowerCase().replace(/\.$/, '');
   return ({ noun: 'n.', 名词: 'n.', verb: 'v.', 动词: 'v.', adjective: 'adj.', 形容词: 'adj.', adverb: 'adv.', 副词: 'adv.', preposition: 'prep.', 介词: 'prep.', conjunction: 'conj.', 连词: 'conj.', pronoun: 'pron.', 代词: 'pron.', determiner: 'det.', 'past participle': 'v. / 过去分词', 'present participle': 'v. / 现在分词' })[key] ?? value;
 }
-function DictionaryDetails({ item, sentence }) {
+function DictionaryDetails({ item, sentence, prose }) {
+  const offset = item.start - prose.lastIndexOf(sentence,item.start);
+  const original = sentence.slice(offset,offset+item.surface_form.length) === item.surface_form
+    ? <>{sentence.slice(0,offset)}<mark>{item.surface_form}</mark>{sentence.slice(offset+item.surface_form.length)}</> : sentence;
   return <div className="dictionary-details">
     {item.definitions?.length > 0 && <section className="dictionary-section"><h3>常见义项</h3><ol className="sense-list">{item.definitions.map((sense, i) => <li key={i}><span className="pos-badge">{posLabel(sense.part_of_speech)}</span><span>{sense.meaning}</span></li>)}</ol></section>}
     {[[item.related_words, '同根词', 'word-family'], [item.synonyms, '近义词 · 辨析', 'synonyms']].map(([entries, title, key]) => entries && <section key={key} className="dictionary-section"><h3>{title}</h3>{entries.length ? <div className="related-list">{entries.map((entry, i) => <div key={i}><strong>{entry.word}</strong><span>{entry.meaning}</span></div>)}</div> : <p className="muted small">暂无合适的{key === 'word-family' ? '同根词' : '近义词'}。</p>}</section>)}
-    {item.example && <section className="dictionary-section original-sentence"><h3>本文原句</h3><p lang="en">{sentence}</p></section>}
-    <section className="dictionary-section example-card"><h3>{item.example ? '例句' : '本文原句'}</h3><p lang="en">{item.example?.sentence || sentence}</p>{item.example?.translation && <p className="example-translation">{item.example.translation}</p>}</section>
+    {item.example && <section className="dictionary-section original-sentence"><h3>本文原句</h3><p lang="en">{original}</p></section>}
+    <section className="dictionary-section example-card"><h3>{item.example ? '例句' : '本文原句'}</h3><p lang="en">{item.example?.sentence || original}</p>{item.example?.translation && <p className="example-translation">{item.example.translation}</p>}</section>
   </div>;
 }
 function sourceLabels(sources = []) { return sources.map(source => ({ today: '今日词', manual: '手动必选', auto: '自动补充旧词', TODAY: '今日词', MANUAL: '手动必选', AUTO: '自动补充旧词' })[source] ?? source).join(' · '); }

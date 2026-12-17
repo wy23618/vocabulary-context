@@ -18,7 +18,7 @@ const stable=x=>JSON.stringify(x && typeof x==='object' ? Array.isArray(x) ? x.m
 const levels=['Lv.1','Lv.2','Lv.3','Lv.4','Lv.5'];
 const validLevel=n=>Number.isInteger(n)&&n>=0&&n<=4;
 const sources=new Set(['MANUAL','PASTE','IMAGE','SYSTEM']);
-const WRITE=new Set(['add_words','import_words_from_image','confirm_import','update_familiarity','remove_word','undo_event','select_target_words','reroll_auto_words','save_selection','prepare_article','prepare_split_articles','save_article','record_word_feedback','prepare_conversation','record_conversation_usage','save_conversation_review','save_sentence_analysis','save_preferences','save_word_details','save_article_phonetics','capture_conversation_word']);
+const WRITE=new Set(['add_words','import_words_from_image','confirm_import','update_familiarity','remove_word','undo_event','select_target_words','reroll_auto_words','save_selection','prepare_article','prepare_split_articles','stage_passage','save_article','record_word_feedback','prepare_conversation','record_conversation_usage','save_conversation_review','save_sentence_analysis','save_preferences','save_word_details','save_article_phonetics','capture_conversation_word']);
 export const SELECTION_WEIGHTS={familiarity:[10,8,5,2,.5],load:[2,2,1.5,1,.5],strata:[.5,.3,.2]};
 const lengthRanges={short:[200,300],standard:[350,500],long:[550,750]};
 const dateKey=(value,zone)=>new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(value));
@@ -38,6 +38,46 @@ const forms=word=>{
 const tokenize=text=>[...text.matchAll(/[\p{L}]+(?:['’\-][\p{L}]+)*/gu)].map(m=>({text:m[0],start:m.index,end:m.index+m[0].length}));
 const functionWords=new Set('a an the of to in on at by for with and or but if as that this these those it its is are was were be been being have has had do does did will would can could may might shall should must not no so than then there here i you he she we they me him her us them my your our their from into about through up out also both each any all some such which who whom whose what when where why how very more most less least just'.split(' '));
 const indexedTokens=article=>tokenize(article).map((t,index)=>({index,start:t.start,end:t.end,surface_form:t.text,requires_mapping:!functionWords.has(normalize(t.text))}));
+
+function targetMatches(article,tokens,word) {
+  const matches=[];const variants=forms(word);
+  for(const token of tokens)if(variants.has(normalize(token.text)))matches.push(token);
+  if(word.includes(' ')){const escaped=word.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');for(const match of article.matchAll(new RegExp(`(?<![\\p{L}])${escaped}(?![\\p{L}])`,'giu')))matches.push({start:match.index,end:match.index+match[0].length,text:match[0]});}
+  return matches;
+}
+
+function preflightArticle(article,generation) {
+  const tokens=tokenize(article);
+  const {min_words,max_words}=generation.config;
+  const missing=[], required=new Set();
+  for(const {word} of generation.words){
+    const hits=targetMatches(article,tokens,word);
+    if(!hits.length) missing.push(word);
+    for(const hit of hits) required.add(hit.start);
+  }
+  const sentences=article.split(/(?<=[.!?])\s+/u).map(s=>s.trim().toLowerCase()).filter(s=>s.length>=30);
+  const seen=new Set(), repeated=new Set();
+  for(const sentence of sentences) {
+    if(seen.has(sentence)) repeated.add(sentence);
+    seen.add(sentence);
+  }
+  return {word_count:tokens.length,
+    tokens:tokens.map((t,i)=>i+':'+t.text+(required.has(t.start)||!functionWords.has(normalize(t.text))?'*':'')),
+    preflight:{min_words,max_words,length_ok:tokens.length>=min_words&&tokens.length<=max_words,missing,
+      repeated_sentences:[...repeated].slice(0,5),paragraphs:article.split(/\n+/).filter(p=>p.trim()).length}};
+}
+
+function expandGloss(row,tokens,article) {
+  const fields=row.split('|').map(v=>v.trim());
+  const [range,surface_form,lemma,part_of_speech,phonetic,meaning,contextual_meaning,collocation='']=fields;
+  check(fields.length>=7&&fields.length<=8&&/^\d+(?:-\d+)?$/.test(range),'紧凑释义格式有误，请检查索引和字段数：'+range.slice(0,24));
+  const [first,last=first]=range.split('-').map(Number);
+  const start=tokens[first]?.start,end=tokens[last]?.end;
+  check(start!==undefined&&end!==undefined&&first<=last&&article.slice(start,end)===surface_form,'释义与原文不对应，请核对索引 '+range+' 和词形 '+surface_form);
+  check(surface_form.length<=120&&lemma.length<=120&&part_of_speech.length<=40&&phonetic.length<=120&&meaning.length<=1200&&contextual_meaning.length<=1200&&collocation.length<=500,'释义字段过长：'+range);
+  check(/[一-鿿]/u.test(meaning)&&/[一-鿿]/u.test(contextual_meaning),'请填写中文常用义和本句义：'+range);
+  return {start,end,surface_form,lemma,part_of_speech,phonetic,meaning,contextual_meaning,collocation,...(first===last?{token_index:first}:{})};
+}
 
 export function createService({dataDir=loadConfig().dataDir,now=()=>new Date(),random=Math.random,repository=new Repository(dataDir)}={}) {
   const stamp=()=>new Date(now()).toISOString();
@@ -161,7 +201,17 @@ export function createService({dataDir=loadConfig().dataDir,now=()=>new Date(),r
     return {high,weight,recommended_min_words:recommended,suggestions:high?[{action:'increase_length',min_words:recommended},{action:'split',parts:groups.length},{action:'reduce',message:'由你取消部分词；今日词与手动必选不会自动删除。'}]:[],groups:high?groups:[],note:'负载为启发式估算，并非文章质量评分。'};
   }
   function makeGeneration(selection,config,part={}) {
-    return {id:id(),selection_id:selection.id,config,words:selection.words,...part,created_at:stamp(),instructions:`Use the ChatGPT host subscription model only. Write a coherent postgraduate English reading passage on ${config.topic}; ${config.min_words}–${config.max_words} words, ${config.difficulty} difficulty, ${config.syntax} syntax. ${part.plan_id?`This is part ${part.part_index+1} of ${part.part_count} in a fixed coverage plan; write a complete readable passage for this part. `:''}Preserve ALL fixed target words: ${selection.words.map(w=>w.word).join(', ')}. Naturally repeat familiarity 0/1 words twice where appropriate, varying collocations. Plan argument progression and paragraphs before prose. Return title, topic, article, syntax_features and quality_checks with naturalness_notes and argument_notes. Call tokenize_article with the FINAL prose, then build word_map for EVERY requires_mapping token and ALL target occurrences: token_index, surface_form, target (boolean), lemma, part_of_speech, Chinese meaning, Chinese contextual_meaning, collocation and phonetic (accurate IPA). For target phrases use exact start and end offsets from the first and last tokens instead of token_index; do not overlap mappings. Keep the draft compact. Extended dictionary entries (definitions, related_words, synonyms, example) are optional and can be added later on demand. Never invent etymology. Different occurrences may have different meanings. Call validate_article and repair errors before save_article with this generation ID. Do not claim a saved or generated result until tools succeed. No paid API or external model calls.`};
+    const difficulty={
+      easy:'Use everyday examples, concrete verbs, explicit transitions and context clues for unfamiliar words.',
+      standard:'Make the author’s stance inferable from contrasts and causal reasoning, with one credible objection.',
+      hard:'Distinguish correlation from mechanism or weigh two plausible readings. Use precise academic vocabulary and leave a defensible inference for the reader.'
+    }[config.difficulty];
+    const syntax={
+      natural:'Prefer direct clauses and vary rhythm for fluent reading.',
+      standard:'Vary relative, subordinate and nonfinite clauses with short sentences that clarify the argument.',
+      intensive:'Include two challenging but unambiguous sentences with nested clauses or apposition. Explain both main clauses and attachment in Chinese.'
+    }[config.syntax];
+    return {id:id(),selection_id:selection.id,config,words:selection.words,...part,created_at:stamp(),instructions:`Use the ChatGPT host subscription model only. Write a coherent postgraduate English reading passage on ${config.topic}; ${config.min_words}–${config.max_words} words, ${config.difficulty} difficulty, ${config.syntax} syntax. ${difficulty} ${syntax} ${part.plan_id?`This is part ${part.part_index+1} of ${part.part_count} in a fixed coverage plan; write a complete readable passage for this part. `:''}Preserve ALL fixed target words: ${selection.words.map(w=>w.word).join(', ')}. Naturally repeat familiarity 0/1 words twice where appropriate, varying collocations. Develop one precise question through a concrete case, a plausible competing explanation, evidence or mechanism, and a qualified conclusion. Vary this structure to suit the topic. Use connected paragraphs, varied sentence lengths, clear referents and idiomatic collocations. Avoid filler, lists of targets, fabricated studies, statistics or quotes. Aim near the middle of the length range. Include 1-3 exact sentences worth analyzing in syntax_features with Chinese explanations. Give specific editorial notes in quality_checks.naturalness_notes and argument_notes. Before glossing call stage_passage with exact article, title, generation_id and unique request_id. Correct length, missing targets, paragraphing or accidental repetition until accepted. If generation.passage already exists, resume it using tokenize_article(article,generation_id). Use returned index:surface tokens (* means required). Submit only passage_id, syntax_features, quality_checks and word_map as draft to save_article ONCE; it fully validates before writing. Prefer compact word_map strings: index|surface|lemma|pos|IPA|中文常用义|本句自然译义|原文搭配. Use first-last inclusive indices for a target phrase instead of overlapping rows. Map every starred token and all target occurrences. Give accurate surface IPA, sense and grammatical role per occurrence, avoid circular glosses. Leave collocation empty if unsuitable. Repair errors before retrying. If stage_passage is unavailable, use legacy tokenize_article(article) and full save_article draft with title, topic, article and mapping objects. Do not claim a saved or generated result until tools succeed. No paid API or external model calls.`};
   }
   function validateArticle(raw,selection,config) {
     check(raw&&typeof raw.article==='string'&&raw.article.trim()&&typeof raw.title==='string'&&raw.title.trim(),'生成结果缺少标题或正文。');
@@ -169,30 +219,35 @@ export function createService({dataDir=loadConfig().dataDir,now=()=>new Date(),r
     if(wordCount<config.min_words||wordCount>config.max_words)fail('ARTICLE_LENGTH','生成篇幅超出配置范围，可重试。',{actual:wordCount,min:config.min_words,max:config.max_words});
     check(Array.isArray(raw.word_map)&&Array.isArray(raw.syntax_features)&&raw.quality_checks&&typeof raw.quality_checks.naturalness_notes==='string'&&typeof raw.quality_checks.argument_notes==='string','生成结果缺少完整释义或质量检查。');
     const maps=raw.word_map.map(original=>{
-      const m={...original};if(m.token_index!==undefined){const token=tokens[m.token_index];check(Number.isInteger(m.token_index)&&!!token,'释义token_index无效。');m.start=token.start;m.end=token.end;m.surface_form=token.text;}
+      const m=typeof original==='string'?expandGloss(original,tokens,article):{...original};if(m.token_index!==undefined){const token=tokens[m.token_index];check(Number.isInteger(m.token_index)&&!!token,'释义token_index无效。');m.start=token.start;m.end=token.end;m.surface_form=token.text;}
       check(Number.isInteger(m.start)&&Number.isInteger(m.end)&&m.start>=0&&m.end>m.start&&m.end<=article.length&&article.slice(m.start,m.end)===m.surface_form,'释义位置与正文不一致。');
       for(const key of ['lemma','part_of_speech','meaning','contextual_meaning'])check(typeof m[key]==='string'&&m[key].trim(),`释义缺少${key}。`);
       return {...m,occurrence_id:id(),target:false};
     }).sort((a,b)=>a.start-b.start);
-    const spans=new Set();let previousEnd=-1;
-    for(const m of maps){const span=`${m.start}:${m.end}`;check(!spans.has(span),'同一出现位置的释义重复。');check(m.start>=previousEnd,'释义位置发生重叠。');check(tokens.some(t=>t.start===m.start)&&tokens.some(t=>t.end===m.end),'释义必须对应完整词位置。');
-      const coveredTokens=tokens.filter(t=>t.start>=m.start&&t.end<=m.end);check(coveredTokens.length===1||selection.words.some(w=>normalize(m.surface_form)===w.word),'多词释义只允许对应目标短语。');spans.add(span);previousEnd=m.end;
+    const starts=new Map(tokens.map((t,i)=>[t.start,i]));
+    const ends=new Map(tokens.map((t,i)=>[t.end,i]));
+    const spans=new Map(), covered=new Set();
+    let previousEnd=-1;
+    for(const m of maps){const span=`${m.start}:${m.end}`;check(!spans.has(span),'同一出现位置的释义重复。');check(m.start>=previousEnd,'释义位置发生重叠。');const first=starts.get(m.start),last=ends.get(m.end);
+      check(first!==undefined&&last!==undefined,'释义必须对应完整词位置。');
+      check(first===last||selection.words.some(w=>normalize(m.surface_form)===w.word),'多词释义只允许对应目标短语。');
+      for(let i=first;i<=last;i++) covered.add(i);
+      spans.set(span,m);
+      previousEnd=m.end;
     }
     const coverage=[];
     for(const word of selection.words){
-      const matches=[];const variants=forms(word.word);
-      for(const token of tokens)if(variants.has(normalize(token.text)))matches.push(token);
-      if(word.word.includes(' ')){const escaped=word.word.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');for(const match of article.matchAll(new RegExp(`(?<![\\p{L}])${escaped}(?![\\p{L}])`,'giu')))matches.push({start:match.index,end:match.index+match[0].length,text:match[0]});}
+      const matches=targetMatches(article,tokens,word.word);
       if(!matches.length)fail('ARTICLE_COVERAGE','文章遗漏目标词，未保存不完整结果。',{missing_word:word.word});
-      for(const occurrence of matches){const map=maps.find(m=>m.start===occurrence.start&&m.end===occurrence.end);if(!map)fail('ARTICLE_MAPPING','目标词某处缺少即时释义，未保存。',{word:word.word,start:occurrence.start});
+      for(const occurrence of matches){const map=spans.get(`${occurrence.start}:${occurrence.end}`);if(!map)fail('ARTICLE_MAPPING','目标词某处缺少即时释义，未保存。',{word:word.word,start:occurrence.start});
         if(normalize(map.lemma)!==word.word)fail('ARTICLE_LEMMA','目标词释义的原形与词库不一致，请修正释义或使用原词。',{word:word.word,surface_form:map.surface_form,lemma:map.lemma});
         if(normalize(map.surface_form)!==word.word&&!/^(?:v(?:[. ]|$)|verb\b|动词|n(?:[. ]|$)|noun\b|名词)/i.test(map.part_of_speech))fail('ARTICLE_INFLECTION','词形变化需要明确的名词或动词词性；不确定时使用原词。',{word:word.word,surface_form:map.surface_form});
         map.target=true;map.word_id=word.id;}
       coverage.push({word_id:word.id,word:word.word,count:matches.length,suggested_count:word.familiarity_level<=1?2:1,occurrence_ids:maps.filter(m=>m.word_id===word.id).map(m=>m.occurrence_id)});
     }
     // Content-token mapping completeness is explicit; function words do not require click affordances.
-    const missing=tokens.filter(t=>!functionWords.has(normalize(t.text))&&!maps.some(m=>m.start<=t.start&&m.end>=t.end));
-    if(missing.length)fail('ARTICLE_MAPPING','正文实义词仍缺少预生成释义，未保存。',{missing:missing.slice(0,20).map(t=>({word:t.text,start:t.start})),count:missing.length});
+    const missing=tokens.filter((t,i)=>!functionWords.has(normalize(t.text))&&!covered.has(i));
+    if(missing.length)fail('ARTICLE_MAPPING','正文实义词仍缺少预生成释义，未保存。',{missing:missing.slice(0,20).map(t=>({word:t.text,start:t.start,token_index:starts.get(t.start)})),count:missing.length});
     const missingPhonetics=maps.filter(m=>!m.phonetic?.trim());
     if(missingPhonetics.length)fail('ARTICLE_PHONETIC','词语缺少音标，请补全后重新校验。',{missing:missingPhonetics.map(m=>({word:m.surface_form,token_index:m.token_index,start:m.start})),count:missingPhonetics.length});
     for(const feature of raw.syntax_features)check(typeof feature.sentence==='string'&&article.includes(feature.sentence)&&typeof feature.feature==='string'&&typeof feature.explanation==='string','句子分析与正文不一致。');
@@ -276,18 +331,39 @@ export function createService({dataDir=loadConfig().dataDir,now=()=>new Date(),r
         const word_ids=selection.words.map(w=>w.id),covered=parts.flatMap(part=>part.words.map(w=>w.id));check(covered.length===word_ids.length&&new Set(covered).size===word_ids.length&&word_ids.every(wordId=>covered.includes(wordId)),'分篇覆盖计划不完整。');
         const plan={id:planId,selection_id:selection.id,parts,word_ids,created_at:stamp()};repository.put('split_plan',plan.id,plan);return {plan};
       }
-      case 'tokenize_article': {check(typeof args.article==='string'&&args.article.length<=100000,'正文无效或过长。');const tokens=indexedTokens(args.article);return {tokens,word_count:tokens.length};}
+      case 'stage_passage': {
+        const generation=repository.get('generation',args.generation_id)??fail('GENERATION_NOT_FOUND','文章准备记录不存在。');
+        check(!generation.lesson_id,'该任务已完成，请直接查看已保存文章。');
+        check(args.title?.trim()&&args.article?.trim()&&args.article.length<=40000,'请提供标题和完整正文。');
+        const result=preflightArticle(args.article,generation);
+        const plan=result.preflight;
+        plan.min_paragraphs=result.word_count>=350?3:2;
+        const accepted=plan.length_ok&&!plan.missing.length&&!plan.repeated_sentences.length&&plan.paragraphs>=plan.min_paragraphs;
+        if(!accepted) return {...result,accepted:false,tokens:[]};
+        const passage={passage_id:id(),title:args.title.trim(),article:args.article,word_count:result.word_count};
+        repository.put('generation',generation.id,{...generation,passage});
+        return {...result,accepted:true,passage_id:passage.passage_id};
+      }
+      case 'tokenize_article': {check(typeof args.article==='string'&&args.article.length<=100000,'正文无效或过长。');if(args.generation_id) return preflightArticle(args.article,repository.get('generation',args.generation_id)??fail('GENERATION_NOT_FOUND','文章准备记录不存在。'));
+        const tokens=indexedTokens(args.article);return {tokens,word_count:tokens.length};}
       case 'validate_article': {
         const generation=repository.get('generation',args.generation_id)??fail('GENERATION_NOT_FOUND','文章准备记录不存在。');
         try {const normalized_article=validateArticle(args.draft,{id:generation.selection_id,words:generation.words},generation.config);return {valid:true,errors:[],normalized_article};}
         catch(error){if(!(error instanceof DomainError))throw error;return {valid:false,errors:[{code:error.code,message:error.message,details:error.details}],tokens:typeof args.draft?.article==='string'?indexedTokens(args.draft.article):[]};}
       }
       case 'get_generation': {
-        const generation=repository.get('generation',args.generation_id)??fail('GENERATION_NOT_FOUND','文章准备记录不存在。');return {generation,status:generation.lesson_id?'saved':'prepared',...(generation.lesson_id?{article:articleFor(generation.lesson_id)}:{})};
+        const generation=repository.get('generation',args.generation_id)??fail('GENERATION_NOT_FOUND','文章准备记录不存在。');const snapshot=args.poll?{id:generation.id,...(generation.passage&&generation.passage.passage_id!==args.known_passage_id?{passage:generation.passage}:{})}:generation;
+        return {generation:snapshot,status:generation.lesson_id?'saved':'prepared',...(generation.lesson_id?{article:articleFor(generation.lesson_id)}:{})};
       }
       case 'save_article': {
         const generation=repository.get('generation',args.generation_id)??fail('GENERATION_NOT_FOUND','文章准备记录不存在。');if(generation.lesson_id)return {article:articleFor(generation.lesson_id)};
-        const article=validateArticle(args.draft,{id:generation.selection_id,words:generation.words},generation.config);article.generation_id=generation.id;if(generation.plan_id){article.plan_id=generation.plan_id;article.part_index=generation.part_index;article.part_count=generation.part_count;}repository.put('article',article.lesson_id,article);repository.put('generation',generation.id,{...generation,lesson_id:article.lesson_id});
+        const {passage,...task}=generation;
+        let draft=args.draft;
+        if(draft?.passage_id){
+          check(passage?.passage_id===draft.passage_id,'正文版本已变化，请读取当前任务并核对词条。');
+          draft={...draft,article:passage.article,title:passage.title,topic:generation.config.topic};
+        }
+        const article=validateArticle(draft,{id:generation.selection_id,words:generation.words},generation.config);article.generation_id=generation.id;if(generation.plan_id){article.plan_id=generation.plan_id;article.part_index=generation.part_index;article.part_count=generation.part_count;}repository.put('article',article.lesson_id,article);repository.put('generation',generation.id,{...task,lesson_id:article.lesson_id});
         for(const w of article.target_words){const before=wordFor(w.id);const after={...before,last_article_at:stamp(),article_count:before.article_count+1,version:before.version+1};event('ARTICLE','SYSTEM',before,after,{lesson_id:article.lesson_id});}return {article};
       }
       case 'get_article': return {article:articleFor(args.lesson_id)};

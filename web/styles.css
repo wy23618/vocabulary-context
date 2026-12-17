@@ -874,6 +874,8 @@ button.primary{box-shadow:none}button.primary:hover:enabled{box-shadow:none}
 .practice-picker .check-label input{width:18px;height:18px;min-height:18px}
 .practice-picker .check-label small{white-space:normal;overflow-wrap:anywhere}
 .practice-panel .selected-chips{margin:12px 0;gap:6px;overscroll-behavior:contain}
+.practice-panel .selected-chips>span>span{min-width:0;white-space:normal;overflow-wrap:anywhere;padding-block:4px}
+.practice-panel .chip-hint{display:block;color:var(--muted);font:12px/1.45 system-ui;overflow-wrap:anywhere}
 .practice-panel .selected-chips>span{font-size:14px;font-weight:500;justify-content:space-between;color:var(--primary-strong);border:0;padding:0 0 0 9px}
 .practice-panel .selected-chips button{font-size:18px;min-height:40px;color:var(--primary-strong)}
 .practice-empty,.launch-hint{margin:14px 0;font-size:13px;color:var(--muted);line-height:1.65}
@@ -1077,16 +1079,33 @@ body:has(.app-shell[data-display-mode=fullscreen]) .modal-backdrop:has(.settings
   .quick-practice .conversation-basics{grid-template-columns:minmax(0,1fr)}
 }
 
-.focus-reading{display:none}
+.focus-toggle{display:none}
 @media(min-width:940px) and (min-height:481px) and (orientation:landscape){
   .app-shell[data-display-mode=fullscreen]:has(.navigation) .app-header{flex-basis:48px}
   .app-shell[data-display-mode=fullscreen]:has(.app-header) .navigation{height:48px}
   .app-shell[data-display-mode=fullscreen]:has(.navigation) .status-slot{flex-basis:6px}
-  .app-shell[data-display-mode=fullscreen] .focus-reading{display:inline-flex}
-  .app-shell[data-display-mode=fullscreen][data-focus-reading=true] :is(.app-header,.navigation){display:none}
-  .app-shell[data-display-mode=fullscreen][data-focus-reading=true] .reader-toolbar{padding-right:64px}
-  .focus-reading[aria-pressed=true]{background:var(--soft);color:var(--primary-strong)}
+  .app-shell[data-display-mode=fullscreen] .focus-toggle{display:inline-flex}
+  .app-shell[data-display-mode=fullscreen][data-focused=true] :is(.app-header,.navigation){display:none}
+  .app-shell[data-display-mode=fullscreen][data-focused=true] .reader-toolbar{padding-right:64px}
+  .focus-toggle[aria-pressed=true]{background:var(--soft);color:var(--primary-strong)}
   body:has(.app-shell[data-display-mode=fullscreen]) .modal-backdrop:has(.settings-modal){
     padding-bottom:max(var(--composer-height),var(--frame-gap) + var(--host-safe-bottom,0px));
   }
+}
+
+.settings-modal.early-reader{width:min(840px,100%);gap:10px}
+.early-reader .task-heading{margin:0;justify-content:space-between}
+.early-reader h2{margin:0;font-size:17px}
+.early-reader .article-pane{overflow:auto;min-height:0;flex:1 1 auto}
+.early-status{display:flex;align-items:center;min-height:46px;flex-shrink:0}
+.early-status button{flex:1}
+.early-reader .prose{white-space:pre-wrap}
+.word-hints p{margin:6px 0;overflow-wrap:anywhere}
+.word-hints small{color:var(--muted);margin-right:4px}
+.dictionary-details mark{background:var(--soft);color:var(--primary-strong);font-weight:700;text-decoration:underline}
+@media(min-width:940px) and (min-height:481px) and (orientation:landscape){
+  .app-shell[data-display-mode=fullscreen] .focus-toggle{min-height:42px;padding:6px 10px;white-space:nowrap;align-items:center}
+  .library-heading>div:first-child{margin-right:auto}
+  .app-shell[data-focused=true] :is(.session-heading,.practice-panel-head){padding-right:58px}
+  .app-shell[data-focused=true] .conversation-form>.task-heading:first-child{position:sticky;top:0;z-index:3;background:var(--surface)}
 }

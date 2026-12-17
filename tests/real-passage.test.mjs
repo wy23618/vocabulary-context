@@ -42,3 +42,47 @@ test('authored 255-word reading and real Chinese glosses pass public schemas, co
 test('review draft builder has no production fallback, deterministic token-index definitions and explicit per-position senses',async()=>{
   const draft=await buildReviewDraft();draftSchema.parse(draft);assert.equal(draft.article,articleText);const compelling=draft.word_map.filter(m=>m.lemma==='compelling');assert.match(compelling[0].contextual_meaning,/问题/);assert.match(compelling[1].contextual_meaning,/方法/);assert.ok(draft.word_map.every(m=>!m.meaning.includes('测试')&&!m.contextual_meaning.includes('测试')));
 });
+
+test('early reading checks prose before glossing and saves compact rows exactly once',async t=>{
+  const dataDir=mkdtempSync(join(tmpdir(),'vocab-early-'));
+  const service=createService({dataDir});
+  t.after(()=>{service.close();rmSync(dataDir,{recursive:true,force:true});});
+  const call=(name,args)=>throughSchema(service,name,{...args,request_id:req()});
+  const preview=await call('add_words',{text:'compelling retain diminish impose conventional'});
+  await call('confirm_import',{import_id:preview.import_id,items:preview.items.map(({id,word,user_note,level,included})=>({id,word,user_note,level,included}))});
+  const {selection}=await call('select_target_words',{mode:'auto',auto_count:0});
+  const {generation}=await call('prepare_article',{selection_id:selection.id,config:{topic:'AI与大学学习',length:'short'}});
+  const draft=await buildReviewDraft(service);
+  const stage=article=>call('stage_passage',{generation_id:generation.id,title:draft.title,article});
+  const bad=await stage('Students can learn from feedback. Students can learn from feedback.');
+  assert.equal(bad.accepted,false);
+  assert.equal(bad.preflight.length_ok,false);
+  assert.equal(bad.preflight.missing.length,5);
+  assert.equal(bad.preflight.repeated_sentences.length,1);
+  const first=await stage(draft.article);
+  const staged=await stage(draft.article);
+  assert.equal(staged.accepted,true,JSON.stringify(staged.preflight));
+  assert.equal(staged.tokens.length,255);
+  const pending=await throughSchema(service,'get_generation',{generation_id:generation.id});
+  assert.equal(pending.generation.passage.article,draft.article);
+  const poll=await throughSchema(service,'get_generation',{generation_id:generation.id,poll:true,known_passage_id:staged.passage_id});
+  assert.deepEqual(poll.generation,{id:generation.id});
+  const rows=draft.word_map.map(m=>[m.token_index,m.surface_form,m.lemma,m.part_of_speech,m.phonetic,m.meaning,m.contextual_meaning,m.collocation].join('|'));
+  const compact={passage_id:staged.passage_id,word_map:rows,syntax_features:draft.syntax_features,quality_checks:draft.quality_checks};
+  const save=body=>call('save_article',{generation_id:generation.id,draft:body});
+  await assert.rejects(save({...compact,passage_id:first.passage_id}),/正文版本/);
+  await assert.rejects(save({...compact,word_map:rows.slice(1)}),{code:'ARTICLE_MAPPING'});
+  await assert.rejects(save({...compact,word_map:[rows[0].replace(/^[0-9]+/,'9999'),...rows.slice(1)]}),/索引/);
+  assert.equal((await service.execute('list_articles')).articles.length,0);
+  assert.ok((await service.execute('list_words')).words.every(w=>!w.article_count));
+  const {article}=await save(compact);
+  assert.equal((await save(compact)).article.lesson_id,article.lesson_id);
+  assert.ok((await service.execute('list_words')).words.every(w=>w.article_count===1));
+  assert.equal(article.word_map.length,rows.length);
+  assert.deepEqual(article.word_map.map(m=>m.contextual_meaning),draft.word_map.map(m=>m.contextual_meaning));
+  const bytes=obj=>Buffer.byteLength(JSON.stringify(obj));
+  const before=bytes({article:draft.article})+2*bytes(draft);
+  const after=bytes({title:draft.title,article:draft.article})+bytes(compact);
+  t.diagnostic('Draft payload bytes: '+before+' → '+after+' for '+rows.length+' entries');
+  assert.ok(after<before/2);
+});

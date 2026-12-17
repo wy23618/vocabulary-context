@@ -39,7 +39,7 @@ export function PracticePanel({ reading, words, picked, selectedIds, note, disab
         </div>
       </details>
       {picked.length ? <div className="selected-chips">{picked.map(word =>
-        <span key={word.id}>{word.word}<button disabled={disabled} aria-label={(reading ? '从目标词移除 ' : '本次不练 ') + word.word}
+        <span key={word.id}><span>{word.word}{note(word) && <small className="chip-hint">{note(word)}</small>}</span><button disabled={disabled} aria-label={(reading ? '从目标词移除 ' : '本次不练 ') + word.word}
           onClick={() => toggle(word)}>×</button></span>)}</div>
         : <p className="practice-empty">{reading ? '先定主题也可以。选好至少一个单词后，就能生成阅读。' : '不选词也能自由交流。选词后，ChatGPT 会把它们自然地带入对话。'}</p>}
     </div>
