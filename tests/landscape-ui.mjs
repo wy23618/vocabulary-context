@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { chromium, expect } from '@playwright/test';
+import { mkdtemp, rm, mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { createService } from '../server/service.mjs';
+import { startHarness } from './harness.mjs';
+
+const directory = await mkdtemp(path.join(tmpdir(), 'elis-landscape-'));
+const service = createService({dataDir:directory,now:()=>new Date('2026-12-17T03:00:00Z')});
+const call = (name,args={}) => service.execute(name,{...args,request_id:randomUUID()});
+const harness = await startHarness(service,{platform:'mobile',hostContext:{displayMode:'fullscreen'}});
+const browser = await chromium.launch({channel:'chrome',headless:true});
+try {
+  const names = 'abandon abnormal academic accumulate achieve acquire adapt adjust admire admit adopt advance amend analyze approach benefit clarify define emerge engage expand focus generate identify imply maintain obtain persist refine resolve sustain verify equivalent'.split(' ');
+  while(names.length<302) names.push('word'+String.fromCharCode(97+Math.floor(names.length/26),97+names.length%26));
+  const batch = await call('add_words',{text:names.join(' ')});
+  const added = await call('confirm_import',{import_id:batch.import_id,items:batch.items.map((item,i) => ({...item,level:i<75 ? 2 : 1}))});
+  await call('select_target_words',{mode:'manual',manual_ids:[12,32,0,1,2,3,4,5,6].map(i=>added.words[i].id)});
+  await call('save_preferences',{preferences:{filters:{levels:[2],time:'all',query:'',forgotten:false},config:{topic:'人工智能与大学教育',length:'standard'},conversation_draft:{topic:'旅行与文化'}}});
+  await mkdir('docs/previews',{recursive:true});
+  const page=await browser.newPage({viewport:{width:1180,height:742},hasTouch:true,isMobile:true});
+  page.setDefaultTimeout(5000);
+  await page.goto(harness.url);
+  const ui=page.frameLocator('#app');
+  await expect(ui.locator('.session-word')).toHaveCount(9);
+  await expect(ui.locator('.match-count')).toHaveText('筛选出 75 词');
+  await expect(ui.locator('.muted-count')).toHaveText('302');
+  for(const [width,height] of [[1180,742],[1024,700],[940,622],[1280,822]]) {
+    await page.setViewportSize({width,height});
+    await expect.poll(()=>ui.locator('.app-shell').evaluate(el=>el.clientWidth)).toBe(width);
+    await expect.poll(()=>ui.locator('.app-shell').evaluate(el=>el.offsetHeight)).toBe(height-22);
+    await page.screenshot({path:'docs/previews/landscape-'+width+'.png'});
+    const metrics=await ui.locator('.app-shell').evaluate(shell=>{
+      const bounds=selector=>shell.querySelector(selector).getBoundingClientRect();
+      const visible=(item,list)=>[...shell.querySelectorAll(item)].filter(el=>el.getBoundingClientRect().bottom<=bounds(list).bottom+1).length;
+      return {first:bounds('.word-row').top,rows:visible('.word-row','.word-list'),selected:visible('.session-word','.session-word-list'),bottom:bounds('.conversation-start').bottom,overflow:shell.scrollHeight-shell.clientHeight};
+    });
+    console.log(width,metrics);
+    assert.ok(metrics.first<260 && metrics.rows>=8,'At least four full rows above composer');
+    assert.equal(metrics.overflow,0,'No outer scrolling');
+    assert.equal(metrics.selected,9,'Nine selected words visible together');
+    assert.ok(metrics.bottom<=height-22-80,'Composer clearance');
+    const pager=await ui.locator('.pagination').boundingBox();
+    const tools=await ui.locator('.library-selection-tools').boundingBox();
+    assert.ok(Math.abs(pager.y-tools.y)<4 && tools.x+tools.width<=pager.x,'Single non-overlapping toolbar');
+    await ui.getByRole('button',{name:'下一页'}).tap();
+    await expect(ui.locator('.page-buttons')).toContainText('2 / 7');
+    await ui.getByRole('button',{name:'上一页'}).tap();
+  }
+  await ui.getByRole('button',{name:'本次不练 amend',exact:true}).tap();
+  await expect(ui.locator('.session-word')).toHaveCount(8);
+  await ui.getByRole('button',{name:'交流设置',exact:true}).tap();
+  await expect(ui.getByLabel('话题',{exact:true})).toHaveValue('旅行与文化');
+  await ui.getByRole('button',{name:'词库',exact:true}).tap();
+  await ui.getByRole('button',{name:'阅读设置',exact:true}).tap();
+  await expect(ui.getByLabel('主题',{exact:true})).toHaveValue('人工智能与大学教育');
+} finally {
+  await browser.close(); await harness.close(); service.close(); await rm(directory,{recursive:true,force:true});
+}

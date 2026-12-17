@@ -25,7 +25,9 @@ assert.equal(await requestPresentation({...mockBridge,requestDisplayMode:async()
 const dataDir=await mkdtemp(path.join(tmpdir(),'mobile-viewport-'));
 const fixtureTime=new Date();
 const service=createService({dataDir,now:()=>fixtureTime});
-const batch=await service.execute('add_words',{text:'retain compelling diminish approach allocate amend assume benefit clarify define emerge engage expand focus generate identify imply maintain obtain persist refine resolve sustain verify',request_id:randomUUID()});
+const sampleWords='retain compelling diminish approach allocate amend assume benefit clarify define emerge engage expand focus generate identify imply maintain obtain persist refine resolve sustain verify';
+const extraWords=Array.from({length:24},(_,i)=>'example'+String.fromCharCode(97+i));
+const batch=await service.execute('add_words',{text:[sampleWords,...extraWords].join(' '),request_id:randomUUID()});
 const notes={allocate:'测试数据 · library-load-2026-10-14',approach:'个人笔记'};
 await service.execute('confirm_import',{import_id:batch.import_id,items:batch.items.map(item=>({...item,user_note:notes[item.word]??''})),request_id:randomUUID()});
 const browser=await chromium.launch({channel:'chrome',headless:true});
@@ -81,6 +83,9 @@ try {
           await expect(previous).toContainText('上一页');
           await expect(list.locator('.word-row').filter({hasText:'allocate'})).not.toContainText('library-load');
           await expect(list.locator('.word-row').filter({hasText:'approach'})).toContainText('个人笔记');
+          // Twelve words can now fit without scrolling. Exercise a longer page.
+          await ui.getByLabel('每页词数',{exact:true}).selectOption('24');
+          await expect(list.locator('.word-row')).toHaveCount(24);
           const box=await list.boundingBox(), pagerBox=await pager.boundingBox();
           assert.ok(pagerBox.y+pagerBox.height<=box.y+1,'Pagination stays above the scrolling words');
           assert.ok(box.y+box.height<=composerTop,'All word rows can scroll above the composer');
@@ -109,10 +114,18 @@ try {
           await previous.tap();
           await expect(pager.locator('[aria-live]')).toHaveText('1 / 2');
 
-          // An upward swipe outside the word list scrolls the whole workspace.
+          // A short landscape frame should keep both start buttons above the composer.
           await page.setViewportSize({width:1180,height:590});
           await page.evaluate(()=>window.setHostContext({containerDimensions:{height:568,width:1180}}));
           const shell=ui.locator('.app-shell');
+          await expect.poll(()=>shell.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeLessThanOrEqual(1);
+          const composer=await page.getByPlaceholder('回复 ChatGPT').boundingBox();
+          for (const name of ['开始阅读','开始交流','交流设置']) {
+            const button=await ui.getByRole('button',{name,exact:true}).boundingBox();
+            assert.ok(button.y+button.height<=composer.y, name+' is clear of the host composer');
+          }
+          // If the host imposes a much shorter limit, the entire workspace still scrolls.
+          await page.evaluate(()=>window.setHostContext({containerDimensions:{height:410,width:1180}}));
           await expect.poll(()=>shell.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeGreaterThan(100);
           await swipe(8,340,100);
           await expect.poll(()=>shell.evaluate(el=>el.scrollTop)).toBeGreaterThan(100);

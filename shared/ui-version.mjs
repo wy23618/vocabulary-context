@@ -1,1 +1,1 @@
-export const UI_VERSION = 24;
+export const UI_VERSION = 25;
