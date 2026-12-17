@@ -53,9 +53,15 @@ try {
   await expect(ui.locator('.session-word')).toHaveCount(8);
   await ui.getByRole('button',{name:'交流设置',exact:true}).tap();
   await expect(ui.getByLabel('话题',{exact:true})).toHaveValue('旅行与文化');
-  await ui.getByRole('button',{name:'词库',exact:true}).tap();
+  await ui.getByLabel('话题',{exact:true}).fill('临时话题');
+  await ui.getByRole('button',{name:'取消调整'}).tap();
+  await expect(ui.locator('.direct-library')).toBeVisible();
+  await expect(ui.locator('.practice-options')).toContainText('旅行与文化');
   await ui.getByRole('button',{name:'阅读设置',exact:true}).tap();
   await expect(ui.getByLabel('主题',{exact:true})).toHaveValue('人工智能与大学教育');
+  await ui.getByLabel('主题',{exact:true}).fill('阅读与成长');
+  await ui.getByRole('button',{name:'应用并留在词库'}).tap();
+  await expect(ui.locator('.practice-options')).toContainText('阅读与成长');
   const button = name => ui.getByRole('button',{name,exact:true});
   for (const [width,height] of [[1180,742],[1024,700],[940,622],[1180,590]]) {
     await page.setViewportSize({width,height});

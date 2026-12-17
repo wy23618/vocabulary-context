@@ -24,6 +24,7 @@ jobs:
       - run: npm test
       - run: npm run test:article-topic
       - run: npm run test:landscape
+      - run: npm run test:workspace
       - run: npm run test:cloudflare
       - name: Deploy MCP service
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

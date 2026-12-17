@@ -36,6 +36,8 @@ try {
   await row('compelling').getByRole('checkbox').uncheck();
   await expect(row('retain').getByRole('checkbox')).toBeChecked();
   await ui.locator('.session-dock').getByRole('button', { name: '开始阅读', exact: true }).click();
+  await expect(ui.locator('.direct-library')).toBeVisible();
+  await ui.getByRole('button',{name:'查看写作进度',exact:true}).click();
   await expect(ui.getByRole('button', { name: '等待 ChatGPT 完成文章…', exact: true })).toBeVisible();
   const generation = service.repository.objects('generation').at(-1);
   assert.deepEqual(generation.words.map(word => word.word), ['retain']);
@@ -46,7 +48,7 @@ try {
   await ui.getByRole('button', { name: '暂时停止检查', exact: true }).click();
   await ui.getByRole('button', { name: '词库', exact: true }).click();
   await ui.locator('.session-dock').getByRole('button', { name: '开始交流', exact: true }).click();
-  await expect(ui.locator('.voice-ready')).toBeVisible();
+  await expect(ui.locator('.direct-library .voice-ready')).toBeVisible();
   const conversation = service.repository.objects('conversation').at(-1);
   assert.deepEqual(conversation.words.map(word => word.word), ['retain']);
   assert.equal(harness.messages.length, 2);

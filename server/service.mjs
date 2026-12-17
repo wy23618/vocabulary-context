@@ -1,3 +1,4 @@
+import { articleSummary } from '../shared/article-summary.mjs';
 import { normalize, wordFilter } from '../shared/vocabulary.mjs';
 import { parseWordInput } from './word-input.mjs';
 import { randomUUID, createHash } from 'node:crypto';
@@ -290,7 +291,7 @@ export function createService({dataDir=loadConfig().dataDir,now=()=>new Date(),r
         for(const w of article.target_words){const before=wordFor(w.id);const after={...before,last_article_at:stamp(),article_count:before.article_count+1,version:before.version+1};event('ARTICLE','SYSTEM',before,after,{lesson_id:article.lesson_id});}return {article};
       }
       case 'get_article': return {article:articleFor(args.lesson_id)};
-      case 'list_articles': return {articles:repository.objects('article').sort((a,b)=>b.created_at.localeCompare(a.created_at)).map(({lesson_id,title,topic,created_at,word_count})=>({lesson_id,title,topic,created_at,word_count}))};
+      case 'list_articles': return {articles:repository.objects('article').sort((a,b)=>b.created_at.localeCompare(a.created_at)).map(articleSummary)};
       case 'record_word_feedback': {
         check(['unknown','vague','known'].includes(args.feedback),'反馈无效。');const article=articleFor(args.lesson_id);const occurrence=article.word_map.find(m=>m.occurrence_id===args.occurrence_id)??fail('OCCURRENCE_NOT_FOUND','这个词的释义位置不存在。');
         const before=occurrence.word_id?repository.word(occurrence.word_id):repository.byNormalized(normalize(occurrence.lemma));
