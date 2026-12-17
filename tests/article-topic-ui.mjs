@@ -56,7 +56,7 @@ try {
   await expect(topic).toBeVisible();
   await expect(topic).toHaveValue('海洋保护');
   // Changes during polling must unlock a new request, including a blank topic.
-  await ui.getByRole('combobox', { name: '篇幅', exact: true }).selectOption('short');
+  await ui.getByRole('group', {name:'阅读篇幅'}).getByRole('button', {name:/短篇/}).click();
   await expect(ui.getByRole('button', { name: '生成阅读', exact: true })).toBeEnabled();
   await expect(ui.locator('.pending-task')).toHaveCount(0);
   await ui.getByRole('button', { name: '生成阅读', exact: true }).click();
@@ -72,7 +72,7 @@ try {
   await ui.locator('.word-row').getByRole('checkbox').check();
   await ui.getByRole('button', { name: '阅读', exact: true }).click();
   await expect(ui.getByRole('button', { name: '生成阅读', exact: true })).toBeEnabled();
-  await ui.getByRole('combobox', { name: '篇幅', exact: true }).selectOption('custom');
+  await ui.getByRole('group', {name:'阅读篇幅'}).getByRole('button', {name:/自定义/}).click();
   await ui.getByRole('button', { name: '生成阅读', exact: true }).click();
   await expect.poll(() => harness.messages.length).toBe(5);
   const custom = service.repository.objects('generation').find(task => task.config.length === 'custom');
@@ -84,7 +84,7 @@ try {
   await call('save_preferences', { preferences: { generation: null, split_plan: plan, page: 'practice', config: plan.parts[0].config } });
   await page.reload();
   await expect(ui.getByRole('button', { name: '继续请求未完成的分篇', exact: true })).toBeVisible();
-  await ui.getByRole('combobox', { name: '篇幅', exact: true }).selectOption('long');
+  await ui.getByRole('group', {name:'阅读篇幅'}).getByRole('button', {name:/长篇/}).click();
   await expect(ui.getByRole('button', { name: '继续请求未完成的分篇', exact: true })).toHaveCount(0);
   await expect(ui.getByRole('button', { name: '生成阅读', exact: true })).toBeEnabled();
   console.log('Verified: empty initial topic; changed topic clears resume state, survives reload, and creates a distinct task with the new topic.');

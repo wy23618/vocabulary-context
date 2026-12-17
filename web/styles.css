@@ -718,18 +718,18 @@ button.primary{box-shadow:none}button.primary:hover:enabled{box-shadow:none}
 .wide-only{display:none}
 @media(min-width:940px) and (min-height:481px) and (orientation:landscape){
   .wide-only{display:inline-flex}
-  .app-shell:has(.direct-library){padding-inline:clamp(16px,1.8vw,28px)}
-  .app-shell:has(.direct-library) .app-header{flex:0 0 62px;border-bottom:1px solid var(--border)}
-  .app-shell[data-display-mode=fullscreen]:has(.direct-library) .app-header{padding-right:60px}
-  .app-shell:has(.direct-library) .navigation{
+  .app-shell:has(:is(.direct-library,.task-layout,.reader-toolbar,.history-workspace)){padding-inline:clamp(16px,1.8vw,28px)}
+  .app-shell:has(:is(.direct-library,.task-layout,.reader-toolbar,.history-workspace)) .app-header{flex:0 0 62px;border-bottom:1px solid var(--border)}
+  .app-shell[data-display-mode=fullscreen]:has(:is(.direct-library,.task-layout,.reader-toolbar,.history-workspace)) .app-header{padding-right:60px}
+  .app-shell:has(:is(.direct-library,.task-layout,.reader-toolbar,.history-workspace)) .navigation{
     position:absolute;top:0;left:clamp(150px,17vw,265px);height:62px;border:0;gap:clamp(14px,2vw,34px);width:auto
   }
-  .app-shell:has(.direct-library) .navigation button{font-size:14px;gap:7px}
-  .app-shell:has(.direct-library) .brand-subtitle,.app-shell:has(.direct-library) .brand-divider{display:none}
-  .app-shell:has(.direct-library) .status-slot{flex-basis:14px}
-  .app-shell:has(.direct-library) .app-footer{display:none}
+  .app-shell:has(:is(.direct-library,.task-layout,.reader-toolbar,.history-workspace)) .navigation button{font-size:14px;gap:7px}
+  .app-shell:has(:is(.direct-library,.task-layout,.reader-toolbar,.history-workspace)) .brand-subtitle,.app-shell:has(:is(.direct-library,.task-layout,.reader-toolbar,.history-workspace)) .brand-divider{display:none}
+  .app-shell:has(:is(.direct-library,.task-layout,.reader-toolbar,.history-workspace)) .status-slot{flex-basis:14px}
+  .app-shell:has(:is(.direct-library,.task-layout,.reader-toolbar,.history-workspace)) .app-footer{display:none}
   .app-shell[data-display-mode=fullscreen]>.direct-library{min-height:388px}
-  .app-shell[data-display-mode=fullscreen]:has(.direct-library){--fullscreen-bottom:max(clamp(80px,12dvh,96px),var(--host-safe-bottom,0px),env(safe-area-inset-bottom))}
+  .app-shell[data-display-mode=fullscreen]:has(:is(.direct-library,.task-layout,.reader-toolbar,.history-workspace)){--fullscreen-bottom:max(clamp(80px,12dvh,96px),var(--host-safe-bottom,0px),env(safe-area-inset-bottom))}
   .direct-library.library-workspace{grid-template-columns:minmax(0,1fr) clamp(280px,26vw,354px);gap:16px;padding-bottom:12px}
   .direct-library .library-main,.direct-library .session-dock{border-radius:16px;padding:14px 18px 12px}
   .direct-library .library-main>.section-heading{margin:0 0 10px;min-height:44px}
@@ -806,7 +806,7 @@ button.primary{box-shadow:none}button.primary:hover:enabled{box-shadow:none}
   @media(max-width:1100px){
     .direct-library .session-dock{padding-inline:12px}
     .direct-library .session-word{padding-left:7px}
-    .app-shell:has(.direct-library) .navigation{left:122px}
+    .app-shell:has(:is(.direct-library,.task-layout,.reader-toolbar,.history-workspace)) .navigation{left:122px}
   }
   @media(max-height:705px){
     .direct-library .session-dock-actions{flex-direction:row}
@@ -816,9 +816,9 @@ button.primary{box-shadow:none}button.primary:hover:enabled{box-shadow:none}
     .direct-library .session-word-list{gap:5px}
     .direct-library .session-word,.direct-library .session-word .icon-button{min-height:38px}
     .direct-library .library-main,.direct-library .session-dock{padding-top:8px}
-    .app-shell:has(.direct-library) .app-header{flex-basis:54px}
-    .app-shell:has(.direct-library) .navigation{height:54px}
-    .app-shell:has(.direct-library) .status-slot{flex-basis:8px}
+    .app-shell:has(:is(.direct-library,.task-layout,.reader-toolbar,.history-workspace)) .app-header{flex-basis:54px}
+    .app-shell:has(:is(.direct-library,.task-layout,.reader-toolbar,.history-workspace)) .navigation{height:54px}
+    .app-shell:has(:is(.direct-library,.task-layout,.reader-toolbar,.history-workspace)) .status-slot{flex-basis:8px}
   }
   @container(max-width:680px){
     .direct-library .library-selection-tools,.direct-library .pagination{gap:2px}
@@ -828,4 +828,124 @@ button.primary{box-shadow:none}button.primary:hover:enabled{box-shadow:none}
     .direct-library .word-row>.level-control{width:48px;flex-basis:48px}
     .direct-library .level-meter span{display:none}
   }
+}
+
+
+/* Reading and conversation share one selection panel and a stable launch area. */
+.workspace .task-layout{display:block;width:100%;max-width:820px;margin-inline:auto;overflow-y:auto;overscroll-behavior:contain}
+.task-layout>.task-form,.workspace .single-conversation>.task-form{height:auto;min-height:0;padding:16px 20px;overflow:visible}
+.task-heading,.practice-panel-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px;min-height:44px}
+.task-heading :is(h1,h3),.practice-panel-head h2{color:var(--text);font-size:21px;font-weight:600;margin:0 auto 0 0}
+.task-heading .quiet,.practice-panel-head .quiet{font-size:13px;padding:6px;color:var(--primary-strong)}
+.task-form .stack-label{font-size:14px;gap:8px;margin:0 0 16px}
+.task-form .stack-label :is(input,select),.task-form .two-fields input,.practice-picker input[type=search]{width:100%;min-width:0;font-size:16px;min-height:46px;background:var(--page);border:1px solid var(--border);border-radius:9px}
+.task-form .topic-options{margin:-6px 0 20px;gap:7px}
+.task-form .topic-options button{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:38px}
+.task-form .topic-options button[aria-pressed=true]{border-color:var(--primary);background:var(--soft);font-weight:600}
+.task-form .two-fields{margin-top:12px}
+.task-form .two-fields>label{display:grid;min-width:0}
+.task-form .pending-task,.task-form .voice-ready,.task-form .load-warning{padding:12px 16px;background:var(--soft);border-radius:12px;margin:0 0 16px;line-height:1.55;font-size:14px;overflow-wrap:anywhere}
+.task-form .pending-task button{min-height:40px;padding:6px 10px}
+.task-form .conversation-preview{display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 8px}
+.task-form .conversation-preview .stack-label{display:contents}
+.task-form .conversation-preview .opening{grid-row:2;grid-column:1/-1}
+.task-form .conversation-preview>.quiet{grid-row:1;grid-column:2;padding-inline:0;color:var(--primary-strong)}
+.task-form .conversation-review{scroll-margin:10px}
+.task-form .conversation-review .task-heading{margin:0}
+.task-form .review-context{margin-bottom:8px}
+.practice-panel{min-width:0;padding:14px 18px 16px;margin-top:12px;background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:var(--shadow)}
+.practice-panel-head{margin:0 0 10px;flex-shrink:0}
+.practice-panel-head h2{display:flex;align-items:center;gap:8px;font-size:17px}
+.practice-panel-head .picked-count{color:var(--primary-strong);font-size:13px;padding:3px 9px;border-radius:20px;background:var(--soft)}
+.practice-panel .practice-picker{border:0;background:transparent;padding:0;margin:0}
+.practice-panel .practice-picker summary{font-size:14px;padding:10px 12px;min-height:44px;line-height:22px;border:1px solid var(--border);border-radius:9px;color:var(--primary-strong);cursor:pointer}
+.practice-picker[open] summary{background:var(--soft)}
+.practice-picker input[type=search]{margin-top:8px}
+.practice-panel .conversation-picker-list{margin-top:6px;max-height:240px;gap:0;overscroll-behavior:contain}
+.practice-picker .check-label{min-height:44px;font-size:14px;gap:10px;border-bottom:1px solid var(--border)}
+.practice-picker .check-label input{width:18px;height:18px;min-height:18px}
+.practice-picker .check-label small{white-space:normal;overflow-wrap:anywhere}
+.practice-panel .selected-chips{margin:12px 0;gap:6px;overscroll-behavior:contain}
+.practice-panel .selected-chips>span{font-size:14px;font-weight:500;justify-content:space-between;color:var(--primary-strong);border:0;padding:0 0 0 9px}
+.practice-panel .selected-chips button{font-size:18px;min-height:40px;color:var(--primary-strong)}
+.practice-empty,.launch-hint{margin:14px 0;font-size:13px;color:var(--muted);line-height:1.65}
+.practice-launch{border-top:1px solid var(--border);flex-shrink:0}
+.practice-launch .launch-hint{margin:10px 0}
+.practice-launch .conversation-action{margin:0}
+.practice-launch .resend{min-height:44px;font-size:13px;padding:8px;color:var(--primary-strong)}
+.practice-launch .primary{width:100%;min-height:48px;font-size:16px}
+.practice-launch .selection-retry{color:var(--error-text)}
+.reader-targets,.length-options{display:none}
+.task-form .stack-label select{appearance:auto;padding-right:8px}
+.task-form .stack-label input,.task-form .stack-label select{color:var(--text)}
+.task-layout .practice-launch .primary{margin:0}
+.practice-panel .review-shortcut{width:100%;padding:6px;min-height:40px;font-size:13px}
+.task-form .conversation-preview .opening{resize:vertical}
+.app-shell .navigation button{-webkit-tap-highlight-color:transparent}
+.app-shell .navigation button:active{background:var(--soft)}
+@media(min-width:940px) and (min-height:481px) and (orientation:landscape){
+  .app-shell:has(.task-layout) .status-slot>.status-bar{right:calc(clamp(280px,26vw,354px) + 52px);max-width:calc(100% - 380px);bottom:24px}
+  .workspace .task-layout{display:grid;grid-template-columns:minmax(0,1fr) clamp(280px,26vw,354px);grid-template-rows:minmax(0,1fr);gap:16px;max-width:none;overflow:hidden}
+  .workspace .task-layout>.task-form{margin:0;width:100%;max-width:none;height:100%;overflow:auto;overscroll-behavior:contain;padding:16px clamp(20px,2.2vw,34px);scrollbar-width:thin}
+  .task-heading h1{font-size:22px}
+  .task-form .length-select{display:none}
+  .task-form .length-options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;font-size:14px;font-weight:500;margin:0 0 18px}
+  .length-options>span{grid-column:1/-1}
+  .length-options button{display:grid;text-align:left;gap:4px;padding:12px 14px;min-width:0}
+  .length-options strong{font-size:15px;font-weight:600}
+  .length-options small{font-size:12px;color:var(--muted)}
+  .length-options button[aria-pressed=true]{background:var(--soft);border-color:var(--primary);color:var(--primary-strong)}
+  .length-options button[aria-pressed=true] strong:after{content:'✓';float:right}
+  .task-layout .task-form .conversation-basics .stack-label{margin-bottom:16px}
+  .task-form .topic-options button{max-width:31%}
+  .task-form .conversation-preview textarea.opening{min-height:132px}
+  .task-layout .task-form .task-heading:first-child{padding-bottom:10px;border-bottom:1px solid var(--border)}
+  .task-layout .task-form .voice-ready{margin-top:14px}
+  .task-layout .task-form .voice-ready p{margin-block:4px}
+  .task-layout .task-form .voice-ready small{line-height:1.55}
+  .task-layout .task-form .check-label{min-height:44px}
+  .task-layout .task-form .stack-label>input:focus,.task-layout .task-form textarea:focus{border-color:var(--primary)}
+  .task-layout .task-form .conversation-preview .quiet{min-height:40px}
+  .task-layout .practice-launch:has(.review-shortcut) .launch-hint{display:none}
+  .task-layout .practice-launch:has(.review-shortcut){padding-top:10px}
+  .task-form .conversation-basics{grid-template-columns:minmax(0,1fr) minmax(210px,35%)}
+  .practice-panel{margin:0;display:flex;flex-direction:column;min-height:0;padding:14px 16px}
+  .practice-panel-body{min-height:0;flex:1;display:flex;flex-direction:column;overflow:auto;scrollbar-width:thin}
+  .practice-panel .selected-chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;max-height:none;overflow:auto;scrollbar-width:thin}
+  .practice-panel .selected-chips>span{min-width:0}
+  .practice-panel .practice-picker[open]{min-height:0;flex:1;display:flex;flex-direction:column}
+  .practice-picker[open]~:is(.selected-chips,.practice-empty){display:none}
+  .practice-panel .practice-picker[open] .conversation-picker-list{flex:1;min-height:72px;max-height:none;overflow:auto}
+  .practice-panel .practice-picker[open]::details-content{display:flex;min-height:0;flex:1;flex-direction:column}
+  .practice-panel .practice-picker[open] input[type=search]{flex-shrink:0}
+  .practice-panel .practice-empty{padding:14px 4px;line-height:1.85}
+  .reader-workspace .reader-layout{grid-template-columns:minmax(0,1fr) clamp(286px,29vw,380px);gap:16px}
+  .reader-workspace .article-pane{padding:22px 30px}
+  .reader-workspace .definition-panel{padding:16px 18px}
+  .reader-workspace .definition-empty:has(.reader-targets){padding:0}
+  .definition-empty:has(.reader-targets)>:not(.reader-targets){display:none}
+  .reader-targets{display:block}
+  .reader-targets h2{margin:0;font-size:18px;font-weight:600}
+  .reader-targets>div{display:flex;gap:7px;flex-wrap:wrap}
+  .reader-targets button{background:var(--soft);color:var(--primary-strong);border:0;max-width:100%;overflow-wrap:anywhere;font-size:15px;padding:8px 12px}
+  @media(max-height:705px){
+    .workspace .task-layout>.task-form,.practice-panel{padding-block:8px}
+    .task-heading,.practice-panel-head{margin-bottom:8px}
+    .task-layout .task-form .task-heading:first-child{padding-bottom:3px}
+    .task-form .length-options{margin-bottom:10px;gap:6px}
+    .length-options button{padding:8px 10px}
+    .task-form .topic-options{margin-bottom:10px}
+    .task-form .stack-label{margin-bottom:10px;gap:5px}
+    .task-form .conversation-preview{margin:4px 0}
+    .task-form .conversation-preview textarea.opening{min-height:96px;padding:10px 14px}
+    .practice-panel .selected-chips{gap:4px;margin:8px 0}
+    .practice-panel .selected-chips button{min-height:36px}
+  }
+}
+@media(max-width:600px){
+  .workspace .task-layout>.task-form,.practice-panel{padding:12px}
+  .task-heading{gap:4px;margin-bottom:10px}
+  .task-heading .quiet{font-size:12px;padding:3px}
+  .task-form .topic-options button{font-size:12px;padding-inline:10px}
+  .task-form .conversation-preview textarea.opening{min-height:100px;font-size:16px;padding:10px}
 }

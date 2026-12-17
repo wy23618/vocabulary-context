@@ -56,6 +56,60 @@ try {
   await ui.getByRole('button',{name:'词库',exact:true}).tap();
   await ui.getByRole('button',{name:'阅读设置',exact:true}).tap();
   await expect(ui.getByLabel('主题',{exact:true})).toHaveValue('人工智能与大学教育');
+  const button = name => ui.getByRole('button',{name,exact:true});
+  for (const [width,height] of [[1180,742],[1024,700],[940,622],[1180,590]]) {
+    await page.setViewportSize({width,height});
+    await expect.poll(()=>ui.locator('.app-shell').evaluate(el=>el.offsetHeight)).toBe(height-22);
+    for(const [tab,action,slug] of [['阅读','生成阅读','reading'],['英语交流','开始交流','conversation']]) {
+      await button(tab).tap();
+      await expect(button(action)).toBeEnabled();
+      await page.screenshot({path:'docs/previews/'+slug+'-'+width+'x'+(height-22)+'.png'});
+      const bounds=await button(action).boundingBox();
+      const info=await ui.locator('.task-form').evaluate(el=>[el.clientWidth,el.clientHeight,el.scrollHeight,el.scrollWidth]);
+      console.log(width,height,slug,bounds.y+bounds.height,info);
+      assert.ok(bounds.y+bounds.height<=height-80);
+      await expect(ui.locator('.practice-panel .selected-chips span')).toHaveCount(8);
+      await ui.locator('.practice-picker summary').tap();
+      await expect(ui.locator('.practice-picker input[type=search]')).toBeInViewport();
+      await expect(ui.locator('.conversation-picker-list label').first()).toBeInViewport();
+      const expanded=await button(action).boundingBox();
+      assert.equal(expanded.y,bounds.y);
+      await ui.locator('.practice-picker summary').tap();
+    }
+  }
+  await button('阅读').tap();
+  await ui.locator('.practice-picker summary').tap();
+  await ui.getByLabel('搜索阅读用词').fill('verify');
+  await ui.getByLabel('阅读用词 verify',{exact:true}).check();
+  await button('生成阅读').tap();
+  await expect(button('暂时停止检查')).toBeInViewport();
+  await expect.poll(()=>harness.messages.length).toBe(1);
+  assert.match(harness.messages[0].content[0].text,/verify/);
+  await button('暂时停止检查').tap();
+  await button('英语交流').tap();
+  await button('旅行').tap();
+  await expect(ui.getByLabel('自定义开场白')).toHaveValue(/travel/i);
+  await button('开始交流').tap();
+  await expect(ui.locator('.voice-ready')).toBeInViewport();
+  await expect(button('结束并复盘')).toBeInViewport();
+  await button('聊后复盘 ↓').tap();
+  await expect(button('结束并复盘')).toBeInViewport();
+  await button('返回话题 ↑').tap();
+  await expect(ui.getByLabel('话题',{exact:true})).toBeInViewport();
+  await button('结束并复盘').tap();
+  await expect(button('等待分析保存…')).toBeInViewport();
+  await expect(button('暂时停止等待')).toBeInViewport();
+  await button('暂时停止等待').tap();
+  await button('词库').tap();
+  await button('清空勾选').tap();
+  await button('阅读').tap();
+  await ui.getByLabel('主题',{exact:true}).fill('无选词时调整主题');
+  await expect(button('生成阅读')).toBeDisabled();
+  await ui.locator('.practice-picker summary').tap();
+  await ui.getByLabel('搜索阅读用词').fill('abandon');
+  await ui.getByLabel('阅读用词 abandon',{exact:true}).check();
+  await expect(button('生成阅读')).toBeEnabled();
+  await expect(ui.getByLabel('主题',{exact:true})).toHaveValue('无选词时调整主题');
 } finally {
   await browser.close(); await harness.close(); service.close(); await rm(directory,{recursive:true,force:true});
 }

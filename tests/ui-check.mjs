@@ -87,7 +87,7 @@ try {
     await page.screenshot({ path: path.join(output, 'conversation-desktop.png') });
   });
   await check('real generation handoff preserves pending state until actual saved article', async () => {
-    await ui.getByRole('button', { name: '词库', exact: true }).click(); await ui.getByRole('button',{name:'清空勾选',exact:true}).click(); await ui.locator('.session-suggestions summary').click(); await ui.getByRole('button',{name:'选中今天的词',exact:true}).click(); await ui.getByRole('button',{name:'阅读',exact:true}).click(); await ui.getByLabel('篇幅', { exact: true }).selectOption('short');
+    await ui.getByRole('button', { name: '词库', exact: true }).click(); await ui.getByRole('button',{name:'清空勾选',exact:true}).click(); await ui.locator('.session-suggestions summary').click(); await ui.getByRole('button',{name:'选中今天的词',exact:true}).click(); await ui.getByRole('button',{name:'阅读',exact:true}).click(); await ui.getByRole('group',{name:'阅读篇幅'}).getByRole('button',{name:/短篇/}).click();
     await ui.getByRole('textbox', { name: '主题', exact: true }).fill('AI 与大学学习');
     await ui.getByRole('button', { name: '生成阅读' }).click(); await ui.getByRole('button', { name: '等待 ChatGPT 完成文章…' }).waitFor(); assert.equal((await service.execute('list_articles')).articles.length, 0); assert.ok(harness.messages.at(-1).content[0].text.includes('save_article'));
   });
@@ -100,6 +100,12 @@ try {
   await ui.locator('.prose').waitFor();
   await check('saved original article occurrence mappings, lookup without tool/model requests, Esc/focus/scroll stable', async () => {
     await page.waitForTimeout(1400); // Settle article persistence/filter effects before measuring lookup itself.
+    const jump = ui.locator('.reader-targets').getByRole('button',{name:'retain',exact:true});
+    await jump.click();
+    await expect(ui.locator('.active-word')).toBeInViewport();
+    await expect(ui.locator('.definition-panel h2')).toHaveText(/retain/i);
+    await ui.getByRole('button',{name:'关闭释义并返回所选词'}).click();
+    await expect(jump).toBeVisible();
     const trigger = ui.locator('.word').filter({ hasText: /^compelling$/i }).first(); const before = calls.length, messagesBefore = harness.messages.length;
     const articlePane = ui.locator('.article-pane'); await trigger.click(); await ui.getByRole('heading', { name: 'compelling', exact: true }).waitFor();
     assert.equal(calls.length, before); assert.equal(harness.messages.length, messagesBefore);
@@ -168,7 +174,7 @@ try {
   await check('high load has actionable frozen split plan, preserves entire set, host handoff never claims unsaved completion', async () => {
     const wordIds = (await service.execute('list_words')).words.map(word => word.id);
     const { selection } = await direct('select_target_words', { mode: 'manual', manual_ids: wordIds });
-    ui = await connected(page); await ui.getByRole('button', { name: '阅读', exact: true }).click(); await ui.getByLabel('篇幅', { exact: true }).selectOption('short');
+    ui = await connected(page); await ui.getByRole('button', { name: '阅读', exact: true }).click(); await ui.getByRole('group',{name:'阅读篇幅'}).getByRole('button',{name:/短篇/}).click();
     await ui.getByRole('button', { name: '分为多篇生成', exact: true }).waitFor(); await ui.getByRole('button', { name: '分为多篇生成', exact: true }).click();
     await ui.getByText(/全部实际保存后才确认整组完成/).waitFor();
     const plan = service.repository.objects('split_plan').at(-1); assert.ok(plan.parts.length >= 2); assert.deepEqual(new Set(plan.parts.flatMap(part => part.words.map(word => word.id))), new Set(wordIds)); assert.equal((await service.execute('get_selection')).selection.id, selection.id);
